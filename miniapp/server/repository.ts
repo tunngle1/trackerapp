@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypt
 import type { AppState } from '../src/types';
 import type { Database } from './database';
 import { ApiError, checksum, creditedDates, defaultState } from './domain';
+import { todayStr } from '../src/store';
 
 export const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex');
 const newToken = () => randomBytes(32).toString('base64url');
@@ -54,7 +55,10 @@ export class Repository {
   }
   async commit(previous: Snapshot, next: AppState, operationId: string, requestHash: string, importedChecksum?: string): Promise<Snapshot> {
     const before = creditedDates(previous.state), after = creditedDates(next);
-    const changes = [...new Set([...before, ...after])].filter(key => before.has(key) !== after.has(key)).map(key => { const sep = key.indexOf(':'); return { id: randomUUID(), habit: key.slice(0, sep), date: key.slice(sep + 1), xp: after.has(key) ? 10 : -10, coins: after.has(key) ? 1 : -1 }; });
+    const changes: { id: string; habit: string | null; date: string; xp: number; coins: number }[] = [...new Set([...before, ...after])].filter(key => before.has(key) !== after.has(key)).map(key => { const sep = key.indexOf(':'); return { id: randomUUID(), habit: key.slice(0, sep), date: key.slice(sep + 1), xp: after.has(key) ? 10 : -10, coins: after.has(key) ? 1 : -1 }; });
+    const xpResidual = (next.xp - previous.state.xp) - changes.reduce((n, c) => n + c.xp, 0);
+    const coinResidual = (next.coins - previous.state.coins) - changes.reduce((n, c) => n + c.coins, 0);
+    if (xpResidual !== 0 || coinResidual !== 0) changes.push({ id: randomUUID(), habit: null, date: todayStr(), xp: xpResidual, coins: coinResidual });
     const [row] = await this.db.query(`WITH changed AS (
       UPDATE mewego_states SET payload=$1::jsonb,revision=revision+1,updated_at=now()
       WHERE account_id=$2 AND revision=$3

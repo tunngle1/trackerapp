@@ -20,6 +20,15 @@ export function scheduledOn(habit: Habit, date: string, globalPause?: PauseRange
   return planAt(habit, date).days.includes(new Date(y, m - 1, d).getDay());
 }
 
+export function localDateIn(timezone: string | undefined, d = new Date()): string {
+  const fallback = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  if (!timezone) return fallback;
+  try {
+    const value = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(d);
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : fallback;
+  } catch { return fallback; }
+}
+
 export function validLocalDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);

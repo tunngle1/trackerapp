@@ -17,17 +17,17 @@ const REASONS: { key: BarrierKind; title: string; advice: string }[] = [
   { key: 'other', title: 'Другое', advice: 'Запиши, что именно мешает. Это поможет выбрать следующий шаг.' },
 ];
 
-function HabitToday({ habit, entry }: { habit: Habit; entry?: DayEntry }) {
-  const { state, dispatch, today } = useStore();
+function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; date: string }) {
+  const { state, dispatch } = useStore();
   const { haptic } = useTelegram();
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState(entry?.note ?? '');
-  const plan = planAt(habit, today);
+  const plan = planAt(habit, date);
   const check = entry?.check;
 
   const logToday = (value: number, noteText?: string) => {
     haptic('medium');
-    dispatch({ type: 'LOG_ENTRY', habitId: habit.id, date: today, value, note: noteText });
+    dispatch({ type: 'LOG_ENTRY', habitId: habit.id, date, value, note: noteText });
     setTimeout(() => dispatch({ type: 'SET_STATE', state: 'wait' }), 2200);
   };
 
@@ -41,11 +41,11 @@ function HabitToday({ habit, entry }: { habit: Habit; entry?: DayEntry }) {
   };
 
   const transferToday = () => {
-    const target = prompt('На какую дату перенести? Формат ГГГГ-ММ-ДД', today);
+    const target = prompt('На какую дату перенести? Формат ГГГГ-ММ-ДД', date);
     if (!target) return;
     const to = target.trim();
-    if (!validLocalDate(to) || to <= today || entryFor(state, habit.id, to) || scheduledOn(plan, to, state.pausedUntil, state.transfers) || Object.entries(state.transfers).some(([k, d]) => d === to && k.startsWith(`${habit.id}:`))) return alert('Выбери будущий день без другого обязательства или отметки.');
-    dispatch({ type: 'TRANSFER', habitId: habit.id, from: today, to });
+    if (!validLocalDate(to) || to <= date || entryFor(state, habit.id, to)) return alert('Выбери более позднюю дату без отметки.');
+    dispatch({ type: 'TRANSFER', habitId: habit.id, from: date, to });
   };
 
   return (
@@ -73,20 +73,20 @@ function HabitToday({ habit, entry }: { habit: Habit; entry?: DayEntry }) {
       )}
 
       <div className="mt-5 grid gap-2 grid-cols-2 max-[380px]:grid-cols-1">
-        <button onClick={() => plan.noQuantity ? dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: today, check: 'M', value: 1, note: note.trim() || undefined }) : logToday(plan.targetMin, note.trim() || undefined)} className="min-h-14 rounded-2xl bg-teal-700 px-3 py-3 text-white font-bold leading-tight active:scale-95 transition shadow-lg shadow-teal-900/20">
+        <button onClick={() => plan.noQuantity ? dispatch({ type: 'LOG_CHECK', habitId: habit.id, date, check: 'M', value: 1, note: note.trim() || undefined }) : logToday(plan.targetMin, note.trim() || undefined)} className="min-h-14 rounded-2xl bg-teal-700 px-3 py-3 text-white font-bold leading-tight active:scale-95 transition shadow-lg shadow-teal-900/20">
           M · минимум
         </button>
-        <button onClick={() => plan.noQuantity ? dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: today, check: 'F', value: 1, note: note.trim() || undefined }) : logToday(plan.targetGoal, note.trim() || undefined)} className="min-h-14 rounded-2xl bg-orange-500 px-3 py-3 text-white font-bold leading-tight active:scale-95 transition shadow-lg shadow-orange-900/20">F · полностью</button>
+        <button onClick={() => plan.noQuantity ? dispatch({ type: 'LOG_CHECK', habitId: habit.id, date, check: 'F', value: 1, note: note.trim() || undefined }) : logToday(plan.targetGoal, note.trim() || undefined)} className="min-h-14 rounded-2xl bg-orange-500 px-3 py-3 text-white font-bold leading-tight active:scale-95 transition shadow-lg shadow-orange-900/20">F · полностью</button>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 max-[380px]:grid-cols-1">
-        <button onClick={() => plan.noQuantity ? dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: today, check: 'P', value: 1, note: note.trim() || undefined }) : askCustomResult()} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-teal-800">{plan.noQuantity ? 'P · действие ниже минимума' : 'Свой результат / P'}</button>
-        <button onClick={() => dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: today, check: 'S', note: note.trim() || undefined })} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-ink/70">S · не было</button>
+        <button onClick={() => plan.noQuantity ? dispatch({ type: 'LOG_CHECK', habitId: habit.id, date, check: 'P', value: 1, note: note.trim() || undefined }) : askCustomResult()} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-teal-800">{plan.noQuantity ? 'P · действие ниже минимума' : 'Свой результат / P'}</button>
+        <button onClick={() => dispatch({ type: 'LOG_CHECK', habitId: habit.id, date, check: 'S', note: note.trim() || undefined })} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-ink/70">S · не было</button>
         {!entry && <button onClick={transferToday} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-ink/70">Перенести</button>}
         <button onClick={() => setNoteOpen(v => !v)} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-ink/70">Заметка</button>
       </div>
       {noteOpen && <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} className="mt-3 w-full rounded-2xl border border-ink/10 bg-white/75 p-3 text-sm outline-none focus:border-teal-600" placeholder="Что важно сохранить об этом дне?" />}
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
-        {entry && <button onClick={() => dispatch({ type: 'CLEAR_ENTRY', habitId: habit.id, date: today })} className="text-sm font-semibold text-ink/50 underline underline-offset-4">Исправить отметку</button>}
+        {entry && <button onClick={() => dispatch({ type: 'CLEAR_ENTRY', habitId: habit.id, date })} className="text-sm font-semibold text-ink/50 underline underline-offset-4">Исправить отметку</button>}
         {check && <span className="text-xs text-ink/40">Отметка {check} сохранена. Её можно исправить здесь или в календаре.</span>}
       </div>
     </Card>
@@ -95,6 +95,7 @@ function HabitToday({ habit, entry }: { habit: Habit; entry?: DayEntry }) {
 
 export default function Home() {
   const { state, todayObligations, stage, dayNumber, isPaused, dispatch, today, weekStats, misses, habit } = useStore();
+  const { haptic } = useTelegram();
   const [reason, setReason] = useState<BarrierKind | null>(null);
   const ob = state.onboarding!;
   const kind = ob.character;
@@ -135,7 +136,7 @@ export default function Home() {
               По действующему плану сегодня нет обязательства. Отдых и перенос не считаются пропуском.
             </div>
           </Card>
-        ) : todayObligations.map(o => <HabitToday key={o.habit.id} habit={o.habit} entry={o.entry} />)}
+        ) : todayObligations.map(o => <HabitToday key={o.habit.id} habit={o.habit} entry={o.entry} date={o.date} />)}
 
         {state.lastResultMessage && (
           <Card className="p-4 border-teal-100 bg-teal-50/80 animate-pop">
@@ -168,6 +169,14 @@ export default function Home() {
           <div className="text-xs text-ink/50 mt-2">F={weekStats.full}, M={weekStats.min}, P={weekStats.attempts}, S={weekStats.skipped}, U={weekStats.unknown}. Будущие дни не считаются пропусками.</div>
         </Card>
 
+        {new Date().getHours() >= 18 && state.lastOutingDate !== today && state.energy > 0 && !todayObligations.some(o => !o.entry?.done) && (
+          <Card className="p-4 animate-fade-up border-amber-200 bg-amber-50/80">
+            <div className="font-black">Вечерняя вылазка</div>
+            <div className="text-sm text-ink/60 mt-1">Все сегодняшние обязательства закрыты. Можно потратить 1 энергию на вылазку (~30 мин): +10 XP, +2 монеты.</div>
+            <button onClick={() => { haptic('medium'); dispatch({ type: 'EVENING_OUTING' }); }} className="mt-3 w-full min-h-12 rounded-2xl bg-amber-500 text-white font-bold active:scale-95 transition">Отправиться на вылазку</button>
+          </Card>
+        )}
+
         <Card className="p-4 animate-fade-up">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <StatChip icon={icons.crystal} value={state.xp} label="XP" />
@@ -175,6 +184,7 @@ export default function Home() {
             <StatChip icon={icons.battery} value={`${state.energy}/3`} label="энергия" />
           </div>
           <div className="mt-3 text-xs text-ink/55">Зачёт: 10 XP и 1 монета за каждое выполненное обязательство F или M. P, S и внеплановые действия сохраняются без игровой награды.</div>
+          <div className="mt-2 text-xs text-ink/55">Серия: {state.streak} дн. · заморозок: {state.streakFreezes}. Заморозка автоматически сохраняет серию при пропуске; новая начисляется за каждые 7 дней серии.</div>
           {state.settings.characterReplies && characterLine(kind, today, 'today_opened') && <div className="mt-3 rounded-2xl bg-cream-dark/50 p-3 text-sm text-ink/70"><b>{ob.heroName}:</b> {characterLine(kind, today, 'today_opened')}</div>}
         </Card>
       </div>

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { currentWeekBounds, isScheduled, planStats, todayStr } from '../store';
 import { useStore } from '../store';
 import { Card, GhostButton } from '../components/ui';
-import { planAt } from '../schedule';
+import { planAt, validLocalDate } from '../schedule';
 import { icons } from '../data/assets';
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -118,6 +118,7 @@ export default function CalendarScreen() {
           {planAt(habit, selectedDate).noQuantity ? <div className="flex flex-wrap gap-2"><GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: selectedDate, check: 'M' })}>M минимум</GhostButton><GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: selectedDate, check: 'F' })}>F обычный объём</GhostButton></div> : <form className="space-y-2" onSubmit={e => { e.preventDefault(); const value = Number(result.trim().replace(',', '.')); if (!result.trim() || !Number.isFinite(value) || value < 0) return setError('Укажи неотрицательное число.'); dispatch({ type: 'LOG_ENTRY', habitId: habit.id, date: selectedDate, value, note: habitEntries[selectedDate]?.note }); setError(''); }}><label className="block text-sm font-semibold">Фактический объём<input className="mt-1 w-full min-h-11 rounded-xl border border-ink/20 bg-white p-3" inputMode="decimal" value={result} onChange={e => setResult(e.target.value)} /></label><button className="min-h-11 rounded-xl bg-teal-700 text-white px-4 py-2 font-semibold" type="submit">Сохранить исправление</button></form>}
           <div className="flex flex-wrap gap-2"><GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: selectedDate, check: 'S' })}>S действия не было</GhostButton>{habitEntries[selectedDate] && <GhostButton onClick={() => { if (confirm('Убрать актуальную отметку? Предыдущая версия останется в истории исправлений.')) dispatch({ type: 'CLEAR_ENTRY', habitId: habit.id, date: selectedDate }); }}>Убрать отметку</GhostButton>}</div>
         </>}
+        {!habitEntries[selectedDate] && isScheduled(habit, selectedDate, state.pausedUntil, state.transfers) && <GhostButton onClick={() => { const target = prompt('На какую дату перенести это обязательство? Формат ГГГГ-ММ-ДД'); if (!target) return; const to = target.trim(); if (!validLocalDate(to) || to <= selectedDate || to < today || habitEntries[to]) return alert('Выбери более позднюю дату без отметки.'); dispatch({ type: 'TRANSFER', habitId: habit.id, from: selectedDate, to }); }}>Перенести обязательство</GhostButton>}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         <details><summary className="min-h-11 py-3 cursor-pointer text-sm">История исправлений</summary>{(habitRevisions[selectedDate] ?? []).map((entry, i) => <p className="text-sm" key={i}>{entry.check} · {entry.value} · план v{entry.planVersion} · записано {entry.recordedAt}</p>)}</details>
       </Card>}

@@ -84,6 +84,16 @@ export default function Finance({ onBack }: { onBack: () => void }) {
         {summary.remaining !== null && summary.rows.length > 0 && <p className="text-sm">{summary.remaining < 0 ? 'Превышение выбранного лимита, не долг' : 'Остаток выбранного лимита'}: {money(Math.abs(summary.remaining), currency)}{summary.percent !== null && ` · ${(summary.percent * 100).toFixed(1)}% плана`}.</p>}
         <ul className="space-y-2 text-sm">{Object.entries(plan?.limits ?? {}).map(([categoryId, limit]) => <li key={categoryId}>{finance.categories.find(c => c.id === categoryId)?.name ?? 'Архивная категория'}: план {money(limit, currency)} · факт {money(categoryNet(finance, month, currency, categoryId), currency)}</li>)}</ul>
         {Object.entries(plan?.goalTargets ?? {}).map(([goalId, target]) => <p key={goalId} className="text-sm">{finance.goals.find(g => g.id === goalId)?.name ?? 'Цель'}: план пополнения {money(target, currency)} · чистые пополнения {money(summary.rows.filter(t => t.goalId === goalId && ['deposit', 'withdrawal', 'goal_purchase'].includes(t.kind)).reduce((sum, t) => sum + (t.kind === 'deposit' ? t.amount : -t.amount), 0), currency)}. Выделение имевшихся денег и переносы не входят.</p>)}
+        <h2 className="text-lg font-bold">Сравнение с прошлым месяцем</h2>
+        {(() => { const prevMonth = shiftMonth(month, -1); const prev = monthSummary(finance, prevMonth, currency); if (!prev.rows.length) return <p className="text-sm text-ink/70">За {prevMonth} записей нет — сравнивать не с чем.</p>;
+          const delta = (now: number, before: number) => { const d = now - before; return d === 0 ? 'без изменений' : `${d > 0 ? '+' : '−'}${money(Math.abs(d), currency)}`; };
+          return <dl className="divide-y divide-ink/10">
+            <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-sm text-ink/80">Доходы: {prevMonth} → {month}</dt><dd className="font-bold break-words">{money(prev.income, currency)} → {money(summary.income, currency)} ({delta(summary.income, prev.income)})</dd></div>
+            <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-sm text-ink/80">Расходы за вычетом возвратов</dt><dd className="font-bold break-words">{money(prev.net, currency)} → {money(summary.net, currency)} ({delta(summary.net, prev.net)})</dd></div>
+            <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-sm text-ink/80">Разница записей</dt><dd className="font-bold break-words">{money(prev.difference, currency)} → {money(summary.difference, currency)} ({delta(summary.difference, prev.difference)})</dd></div>
+            <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-sm text-ink/80">Чистые пополнения целей</dt><dd className="font-bold break-words">{money(prev.netDeposits, currency)} → {money(summary.netDeposits, currency)} ({delta(summary.netDeposits, prev.netDeposits)})</dd></div>
+          </dl>;
+        })()}
         <h2 className="text-lg font-bold">Плановые платежи</h2>
         {!commitments.length && <p className="text-sm">На этот месяц платежи не запланированы.</p>}
         {commitments.map(c => <CommitmentRow key={c.id} finance={finance} commitment={c} />)}

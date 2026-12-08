@@ -134,7 +134,7 @@ export function applyAction(state: AppState, input: unknown): AppState {
       bool(a.value); break;
     case 'PAUSE': if (a.habitId !== undefined) text(a.habitId, 100, false); if (a.until !== null) validDate(a.until); break;
     case 'FINANCE': financeWire(a.command, state); break;
-    case 'READ_LETTER': case 'DISMISS_HELP': case 'RESET': break;
+    case 'READ_LETTER': case 'DISMISS_HELP': case 'RESET': case 'EVENING_OUTING': break;
     default: fail('Операция не разрешена сервером.');
   }
   const next = reducer(state, a as Action);

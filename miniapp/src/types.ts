@@ -107,6 +107,12 @@ export interface AppState {
   transfers: Record<string, string>;
   /** Общая пауза трекера как диапазон дат; не переписывает прошлые обязательства. */
   pausedUntil: PauseRange | null;
+  /** Максимальная достигнутая стадия — не откатывается при просадках. */
+  maxStageEver: number;
+  /** Бюджет заморозок серии: сколько пропущенных дней можно пропустить без разрыва. */
+  streakFreezes: number;
+  /** Дата последней вечерней вылазки (локальная). */
+  lastOutingDate: string | null;
   pro: boolean;
   founderLetterRead: boolean;
   lastResultMessage: string | null;

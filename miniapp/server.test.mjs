@@ -124,6 +124,45 @@ test('multiple habits keep separate entries, schedules, pauses and rewards', asy
   const ledger = await db.query('SELECT habit_id, delta_xp FROM mewego_game_ledger WHERE account_id=$1', [a.data.accountId]);
   assert.deepEqual(ledger.map(l => `${l.habit_id}:${l.delta_xp}`).sort(), ['habit-test:10', 'habit-two:10']);
 });
+test('late transfer moves a missed obligation and two obligations may share a date', async () => {
+  const a = await onboarded(); let revision = a.data.revision;
+  let r = await action(a, { type: 'TRANSFER', habitId: 'habit-test', from: '2026-11-12', to: '2026-12-20' }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.transfers['habit-test:2026-11-12'], '2026-12-20');
+  r = await action(a, { type: 'TRANSFER', habitId: 'habit-test', from: '2026-11-13', to: '2026-12-20' }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.transfers['habit-test:2026-11-13'], '2026-12-20');
+  r = await action(a, { type: 'LOG_ENTRY', habitId: 'habit-test', date: '2026-11-14', value: 20 }, revision++);
+  assert.equal(r.status, 200);
+  r = await action(a, { type: 'TRANSFER', habitId: 'habit-test', from: '2026-11-14', to: '2026-12-21' }, revision);
+  assert.equal(r.status, 422);
+});
+test('streak freeze preserves the series across one missed day', async () => {
+  const a = await onboarded(); let revision = a.data.revision;
+  const msk = (offsetDays) => new Date(Date.now() + offsetDays * 86400000).toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' });
+  let r = await action(a, { type: 'LOG_ENTRY', habitId: 'habit-test', date: msk(-2), value: 20 }, revision++);
+  assert.equal(r.status, 200);
+  r = await action(a, { type: 'LOG_ENTRY', habitId: 'habit-test', date: msk(0), value: 20 }, revision++);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.state.streak, 2);
+  assert(r.data.state.streakFreezes >= 1);
+  assert(r.data.state.maxStageEver >= 1);
+});
+test('evening outing spends energy for a server-derived reward once a day', async () => {
+  const a = await onboarded(); let revision = a.data.revision;
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' });
+  const closed = await action(a, { type: 'LOG_ENTRY', habitId: 'habit-test', date: today, value: 20 }, revision++);
+  assert.equal(closed.status, 200);
+  const r = await action(a, { type: 'EVENING_OUTING' }, revision);
+  if (new Date().getHours() < 18) assert.equal(r.status, 422);
+  else {
+    assert.equal(r.status, 200);
+    assert.equal(r.data.state.xp, closed.data.state.xp + 10); assert.equal(r.data.state.coins, closed.data.state.coins + 2);
+    assert.equal(r.data.state.energy, closed.data.state.energy - 1); assert.equal(r.data.state.lastOutingDate, today);
+    const residual = await db.query('SELECT delta_xp FROM mewego_game_ledger WHERE account_id=$1 AND habit_id IS NULL', [a.data.accountId]);
+    assert.equal(residual.length, 1); assert.equal(Number(residual[0].delta_xp), 10);
+    const again = await action(a, { type: 'EVENING_OUTING' }, r.data.revision);
+    assert.equal(again.status, 422);
+  }
+});
 test('malformed financial input returns validation error rather than a server exception', async () => {
   const a = await onboarded();
   const r = await action(a, { type: 'FINANCE', command: { type: 'transaction', transaction: { id: 'x', note: {} } } });
