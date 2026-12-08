@@ -1,0 +1,129 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { memoryDatabase } from './server/memory.ts';
+import { migrateDatabase } from './server/database.ts';
+import { createHandler } from './server/handler.ts';
+import { defaultState } from './server/domain.ts';
+
+let db, server, base;
+before(async () => {
+  db = await memoryDatabase();
+  await migrateDatabase(db);
+  server = createServer(createHandler(async () => db));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () => { if (server) await new Promise(resolve => server.close(resolve)); if (db) await db.close(); });
+async function request(path, { method = 'GET', cookie, body, origin = true } = {}) {
+  const response = await fetch(`${base}/api/${path}`, {
+    method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}), ...(origin ? { Origin: base } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: response.status, data: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0], cookieHeader: response.headers.get('set-cookie') };
+}
+const create = () => request('session', { method: 'POST', body: { syntheticDataOnly: true } });
+function habit() { return { id: 'habit-test', name: 'Тестовое чтение', sphere: 'Дело', targetMin: 5, targetGoal: 20, unit: 'мин', unitKind: 'minutes', noQuantity: false, days: [0, 1, 2, 3, 4, 5, 6], reminderOn: false, reminderTime: null, startDate: '2026-01-01', anchorEvent: '', cycleDays: 90, version: 1, timezone: 'Europe/Moscow' }; }
+function onboarding() { return { type: 'COMPLETE_ONBOARDING', payload: { referralCode: '', source: '', codeWord: '', character: 'robot', heroName: 'МиВиГо', heroEnabled: true, trackName: 'Тест', habit: habit() } }; }
+async function action(account, action, expectedRevision = account.data.revision, operationId = randomUUID()) {
+  return request('actions', { method: 'POST', cookie: account.cookie, body: { action, expectedRevision, operationId } });
+}
+async function onboarded() { const a = await create(); const r = await action(a, onboarding()); assert.equal(r.status, 200); return { ...r, cookie: a.cookie }; }
+
+test('database migrations are repeatable', async () => {
+  await migrateDatabase(db);
+  assert.equal((await db.query('SELECT version FROM mewego_schema_versions')).length, 1);
+});
+test('health verifies database without exposing connection information', async () => {
+  const r = await request('health');
+  assert.equal(r.status, 200); assert.equal(r.data.available, true);
+  assert.equal('DATABASE_URL' in r.data, false);
+});
+test('private synthetic sessions use HttpOnly cookies and hashed tokens', async () => {
+  const a = await create();
+  assert.equal(a.status, 201); assert(a.cookieHeader.includes('HttpOnly')); assert(a.cookieHeader.includes('SameSite=Lax'));
+  assert.equal('sessionToken' in a.data, false);
+  const raw = a.cookie.split('=')[1];
+  assert.equal((await db.query('SELECT token_hash FROM mewego_sessions WHERE token_hash=$1', [raw])).length, 0);
+});
+test('missing authentication, missing opt-in and cross-origin mutations are rejected', async () => {
+  assert.equal((await request('state')).status, 401);
+  assert.equal((await request('session', { method: 'POST', body: {} })).status, 422);
+  assert.equal((await request('session', { method: 'POST', body: { syntheticDataOnly: true }, origin: false })).status, 403);
+});
+test('accounts cannot read or write another account by changing body or query identifiers', async () => {
+  const a = await onboarded(), b = await create();
+  const r = await request(`state?accountId=${a.data.accountId}`, { cookie: b.cookie });
+  assert.equal(r.data.accountId, b.data.accountId); assert.equal(r.data.state.onboarded, false);
+  const injected = await request('actions', { method: 'POST', cookie: b.cookie, body: { accountId: a.data.accountId, operationId: randomUUID(), expectedRevision: 0, action: onboarding() } });
+  assert.equal(injected.status, 422);
+});
+test('server derives P/M/F/S from actual volume and awards a unique day only once', async () => {
+  const a = await onboarded(); let revision = a.data.revision;
+  for (const [value, expected] of [[3, 'P'], [5, 'M'], [12, 'M'], [20, 'F'], [30, 'F'], [0, 'S']]) {
+    const r = await action(a, { type: 'LOG_ENTRY', date: '2026-11-05', value }, revision++);
+    assert.equal(r.status, 200); assert.equal(r.data.state.entries['2026-11-05'].check, expected);
+    assert.equal(r.data.state.xp, expected === 'F' || expected === 'M' ? 10 : 0);
+  }
+  const ledger = await db.query('SELECT delta_xp FROM mewego_game_ledger WHERE account_id=$1', [a.data.accountId]);
+  assert.deepEqual(ledger.map(r => r.delta_xp).sort((a,b) => a-b), [-10, 10]);
+});
+test('client cannot directly set XP, coins or server permissions', async () => {
+  const a = await onboarded();
+  for (const command of [{ type: 'ADD_XP', amount: 1000 }, { type: 'ADD_COINS', amount: 1000 }, { type: 'SET_PRO', pro: true }]) assert.equal((await action(a, command)).status, 422);
+  const r = await request('state', { cookie: a.cookie }); assert.equal(r.data.state.xp, 0);
+});
+test('retries are idempotent and changing the payload for an operation ID is rejected', async () => {
+  const a = await onboarded(), operationId = randomUUID();
+  const command = { type: 'LOG_ENTRY', date: '2026-11-06', value: 20 };
+  const first = await action(a, command, a.data.revision, operationId);
+  const repeated = await action(a, command, a.data.revision, operationId);
+  assert.equal(first.status, 200); assert.equal(repeated.status, 200); assert.equal(repeated.data.duplicate, true);
+  assert.equal(repeated.data.state.xp, 10);
+  assert.equal((await action(a, { ...command, value: 0 }, first.data.revision, operationId)).status, 409);
+  assert.equal((await db.query('SELECT id FROM mewego_game_ledger WHERE account_id=$1', [a.data.accountId])).length, 1);
+});
+test('concurrent changes use optimistic revisions instead of overwriting history', async () => {
+  const a = await onboarded();
+  const results = await Promise.all([action(a, { type: 'LOG_ENTRY', date: '2026-11-07', value: 20 }), action(a, { type: 'LOG_ENTRY', date: '2026-11-08', value: 5 })]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const state = await request('state', { cookie: a.cookie });
+  assert.equal(Object.keys(state.data.state.entries).length, 1);
+});
+test('local import is one-time, recalculates rewards, preserves history and is retry-safe', async () => {
+  const a = await create(), state = defaultState(), operationId = randomUUID();
+  state.onboarded = true; state.onboarding = onboarding().payload; state.xp = 99999; state.coins = 99999;
+  state.entries['2026-11-09'] = { date: '2026-11-09', habitId: habit().id, obligationId: 'local-one', planVersion: 1, value: 20, check: 'F', status: 'full', done: true, full: true, xpAwarded: 1000, coinsAwarded: 1000, recordedAt: '2026-11-09T10:00:00Z', updatedAt: '2026-11-09T10:00:00Z' };
+  const body = { operationId, expectedRevision: 0, state };
+  const imported = await request('import', { method: 'POST', cookie: a.cookie, body });
+  assert.equal(imported.status, 200); assert.equal(imported.data.state.xp, 10); assert.equal(imported.data.state.coins, 1);
+  assert.equal(imported.data.state.entries['2026-11-09'].obligationId, 'local-one');
+  assert.equal((await request('import', { method: 'POST', cookie: a.cookie, body })).data.duplicate, true);
+  assert.equal((await request('import', { method: 'POST', cookie: a.cookie, body: { ...body, operationId: randomUUID(), expectedRevision: 1 } })).status, 409);
+});
+test('malformed financial input returns validation error rather than a server exception', async () => {
+  const a = await onboarded();
+  const r = await action(a, { type: 'FINANCE', command: { type: 'transaction', transaction: { id: 'x', note: {} } } });
+  assert.equal(r.status, 422);
+});
+test('recovery opens the same private account on another device without exposing session tokens', async () => {
+  const a = await create();
+  const r = await request('recovery', { method: 'POST', body: { syntheticDataOnly: true, recoveryCode: a.data.recoveryCode } });
+  assert.equal(r.status, 200); assert.equal(r.data.accountId, a.data.accountId); assert.notEqual(r.cookie, a.cookie);
+  assert.equal('sessionToken' in r.data, false);
+  assert.equal((await request('recovery', { method: 'POST', body: { syntheticDataOnly: true, recoveryCode: 'incorrect' } })).status, 401);
+});
+test('logout invalidates the session while preserving the account history', async () => {
+  const a = await onboarded();
+  assert.equal((await request('logout', { method: 'POST', cookie: a.cookie, body: {} })).status, 200);
+  assert.equal((await request('state', { cookie: a.cookie })).status, 401);
+});
+test('confirmed account deletion removes only the synthetic account and its related records', async () => {
+  const a = await onboarded(), b = await create();
+  assert.equal((await request('account', { method: 'DELETE', cookie: a.cookie, body: {} })).status, 422);
+  assert.equal((await request('account', { method: 'DELETE', cookie: a.cookie, body: { confirm: 'DELETE MY TEST ACCOUNT' } })).status, 200);
+  assert.equal((await db.query('SELECT id FROM mewego_accounts WHERE id=$1', [a.data.accountId])).length, 0);
+  assert.equal((await db.query('SELECT account_id FROM mewego_states WHERE account_id=$1', [a.data.accountId])).length, 0);
+  assert.equal((await request('state', { cookie: b.cookie })).status, 200);
+});

@@ -1,8 +1,10 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState, useCallback, type ReactNode } from 'react';
 import type { AppState, BarrierKind, CheckStatus, DayEntry, Habit, OnboardingData, ReflectionEntry, UserSettings } from './types';
 
 import { emptyFinance, migrateFinance, reduceFinance, type FinanceCommand } from './finance';
 import { downloadJson } from './export';
+import { CloudBridge, localCloudStatus, type CloudStatus } from './cloud';
+import { validZone } from './onboarding';
 import { planAt, scheduledOn, validLocalDate, type PlanSnapshot } from './schedule';
 
 const KEY = 'mewego-state-v1';
@@ -118,7 +120,7 @@ function migrateEntry(date: string, input: unknown, habitId: string, planVersion
   };
 }
 
-function migrateState(input: Partial<AppState>): AppState {
+export function migrateState(input: Partial<AppState>): AppState {
   const base = defaultState();
   const rawInput = asRecord(input) as Partial<AppState>;
   const rawOnboarding = asRecord(rawInput.onboarding) as Partial<OnboardingData>;
@@ -134,8 +136,8 @@ function migrateState(input: Partial<AppState>): AppState {
     id: typeof rawHabit.id === 'string' && rawHabit.id ? rawHabit.id : 'main-habit',
     name: typeof rawHabit.name === 'string' && rawHabit.name.trim() ? rawHabit.name : 'Моя привычка',
     sphere: rawHabit.sphere === 'Тело' || rawHabit.sphere === 'Жизнь' ? rawHabit.sphere : 'Дело',
-    targetMin: Math.max(1, Number(rawHabit.targetMin) || 1),
-    targetGoal: Math.max(1, Number(rawHabit.targetGoal) || Number(rawHabit.targetMin) || 1),
+    targetMin: Number.isFinite(rawHabit.targetMin) && Number(rawHabit.targetMin) > 0 ? Number(rawHabit.targetMin) : 1,
+    targetGoal: Number.isFinite(rawHabit.targetGoal) && Number(rawHabit.targetGoal) > 0 ? Number(rawHabit.targetGoal) : Number(rawHabit.targetMin) || 1,
     unit: typeof rawHabit.unit === 'string' && rawHabit.unit ? rawHabit.unit : 'раз',
     unitKind: rawHabit.unitKind ?? 'none',
     noQuantity: Boolean(rawHabit.noQuantity),
@@ -146,6 +148,9 @@ function migrateState(input: Partial<AppState>): AppState {
     anchorEvent: typeof rawHabit.anchorEvent === 'string' ? rawHabit.anchorEvent : '',
     cycleDays: Number(rawHabit.cycleDays) || 90,
     version: Math.max(1, Number(rawHabit.version) || 1),
+    timezone: typeof rawHabit.timezone === 'string' && validZone(rawHabit.timezone) ? rawHabit.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone,
+    minimumText: typeof rawHabit.minimumText === 'string' ? rawHabit.minimumText.slice(0, 500) : undefined,
+    goalText: typeof rawHabit.goalText === 'string' ? rawHabit.goalText.slice(0, 500) : undefined,
   };
   habit.targetMin = Math.min(habit.targetMin, habit.targetGoal);
   habit.planHistory = Array.isArray(rawHabit.planHistory) && rawHabit.planHistory.length ? rawHabit.planHistory : [snapshot(habit, habit.startDate)];
@@ -195,7 +200,7 @@ function initialState(): AppState {
   return defaultState();
 }
 
-function defaultState(): AppState {
+export function defaultState(): AppState {
   return {
     onboarded: false,
     onboarding: null,
@@ -218,7 +223,7 @@ function defaultState(): AppState {
   };
 }
 
-type Action =
+export type Action =
   | { type: 'COMPLETE_ONBOARDING'; payload: OnboardingData }
   | { type: 'LOG_ENTRY'; date: string; value: number; note?: string }
   | { type: 'LOG_CHECK'; date: string; check: CheckStatus; value?: number; note?: string; occurredAt?: string }
@@ -322,7 +327,7 @@ function resultMessage(habit: Habit, entries: Record<string, DayEntry>, date: st
   const { from, to } = currentWeekBounds();
   const week = planStats(habit, entries, from, to);
   if (entry.check === 'S') return 'Отсутствие действия сохранено как честная отметка. Завтра можно выбрать минимум или изменить план.';
-  if (entry.check === 'P') return `Сегодня записано ${formatUnit(entry.value, habit)}. Объём сохранён, но минимум не засчитан.`;
+  if (entry.check === 'P') return habit.noQuantity ? 'Действие ниже минимальной версии сохранено как P, без игрового зачёта.' : `Сегодня записано ${formatUnit(entry.value, habit)}. Объём сохранён, но минимум не засчитан.`;
   if (entry.check === 'F') return `Полная цель готова. Это ${completed}-й зачётный день в твоём маршруте.`;
   return `Минимум готов. На этой неделе выполнено ${week.done} из ${week.elapsedPlanned} наступивших запланированных дней.`;
 }
@@ -376,8 +381,8 @@ function upsertEntry(state: AppState, habit: Habit, action: { date: string; chec
 }
 
 function snapshot(habit: Habit, effectiveFrom: string): PlanSnapshot {
-  const { version, targetMin, targetGoal, days, unit, unitKind, noQuantity, reminderTime, reminderOn, anchorEvent } = habit;
-  return { version, targetMin, targetGoal, days: [...days], unit, unitKind, noQuantity, reminderTime, reminderOn, anchorEvent, effectiveFrom };
+  const { version, targetMin, targetGoal, days, unit, unitKind, noQuantity, reminderTime, reminderOn, anchorEvent, timezone, minimumText, goalText } = habit;
+  return { version, targetMin, targetGoal, days: [...days], unit, unitKind, noQuantity, reminderTime, reminderOn, anchorEvent, timezone, minimumText, goalText, effectiveFrom };
 }
 
 export function reducer(state: AppState, action: Action): AppState {
@@ -484,13 +489,29 @@ interface StoreCtx {
   habitActiveToday: boolean;
   weekStats: ReturnType<typeof planStats>;
   misses: number;
+  cloud: CloudStatus;
+  cloudBridge: React.RefObject<CloudBridge | null>;
 }
 
 const Ctx = createContext<StoreCtx | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, undefined, initialState);
+  const [state, rawDispatch] = useReducer((current: AppState, action: Action | { type: 'SERVER_STATE'; state: AppState }) => action.type === 'SERVER_STATE' ? migrateState(action.state) : reducer(current, action), undefined, initialState);
   const [storageError, setStorageError] = useState(false);
+  const [cloud, setCloud] = useState<CloudStatus>(localCloudStatus);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const cloudBridge = useRef<CloudBridge | null>(null);
+  const dispatch = useCallback((action: Action) => {
+    if (cloudBridge.current && !cloudBridge.current.enqueue(action)) return;
+    rawDispatch(action);
+  }, []);
+  useEffect(() => {
+    const bridge = new CloudBridge({ getState: () => stateRef.current, replace: next => rawDispatch({ type: 'SERVER_STATE', state: next }), reduce: reducer, notify: setCloud });
+    cloudBridge.current = bridge;
+    bridge.start();
+    return () => { bridge.close(); if (cloudBridge.current === bridge) cloudBridge.current = null; };
+  }, []);
 
   useEffect(() => {
     try {
@@ -512,7 +533,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const weekStats = habit ? planStats(habit, state.entries, bounds.from, bounds.to, state.pausedUntil, state.transfers) : { planned: 0, elapsedPlanned: 0, done: 0, min: 0, full: 0, attempts: 0, skipped: 0, unknown: 0, n: 0, percent: 0 };
   const misses = habit ? missedScheduledCount(habit, state.entries, state.pausedUntil, state.transfers) : 0;
 
-  const value = useMemo<StoreCtx>(() => ({ state, dispatch, today, todayEntry, stage, dayNumber, isPaused, habitActiveToday, weekStats, misses }), [state, today, todayEntry, stage, dayNumber, isPaused, habitActiveToday, weekStats, misses]);
+  const value = useMemo<StoreCtx>(() => ({ state, dispatch, today, todayEntry, stage, dayNumber, isPaused, habitActiveToday, weekStats, misses, cloud, cloudBridge }), [state, dispatch, today, todayEntry, stage, dayNumber, isPaused, habitActiveToday, weekStats, misses, cloud]);
   return <Ctx.Provider value={value}>{storageError && <div role="alert" className="mx-auto max-w-[480px] bg-red-50 p-4 text-red-900"><p>Не удалось сохранить изменения на устройстве. Не закрывай приложение: сначала экспортируй данные.</p><button className="mt-2 min-h-11 rounded-xl border border-red-800 px-3 py-2 font-semibold" onClick={() => downloadJson('mewego-recovery.json', { formatVersion: 3, state })}>Экспортировать для сохранения</button></div>}{children}</Ctx.Provider>;
 }
 

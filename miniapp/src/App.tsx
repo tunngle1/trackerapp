@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { StoreProvider, useStore } from './store';
-import { useTelegram } from './telegram';
 import Onboarding from './screens/Onboarding';
 import Home from './screens/Home';
 import Path from './screens/Path';
@@ -21,25 +20,22 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 ];
 
 function Shell() {
-  const { state } = useStore();
-  const { inTelegram } = useTelegram();
+  const { state, cloud } = useStore();
   const [tab, setTab] = useState<Tab>('home');
 
   if (!state.onboarded) {
     return (
-      <div className="app-shell">
+      <div className="app-shell" data-motion={state.settings.animations ? 'on' : 'off'}>
         <Onboarding onDone={() => setTab('home')} />
       </div>
     );
   }
 
   return (
-    <div className="app-shell">
-      {!inTelegram && (
-        <div className="bg-amber-100 text-amber-800 text-xs text-center py-1.5 font-semibold">
-          Локальная тестовая версия · без оплаты и серверной синхронизации
-        </div>
-      )}
+    <div className="app-shell" data-motion={state.settings.animations ? 'on' : 'off'}>
+      <div role="status" className="bg-amber-100 text-amber-900 text-xs text-center py-1.5 px-3 font-semibold">
+        Тестовая версия · {cloud.phase === 'local' ? 'данные на устройстве' : cloud.phase === 'connected' && cloud.pending === 0 ? 'сохранено на сервере' : cloud.pending ? `на устройстве, в очереди: ${cloud.pending}` : cloud.message}
+      </div>
       <div className="scroll-area">
         {tab === 'home' && <Home />}
         {tab === 'path' && <MyPath />}

@@ -48,6 +48,7 @@ export default function CalendarScreen() {
   const weekStats = planStats(habit, state.entries, week.from, week.to, state.pausedUntil, state.transfers);
   const last = prevWeek(week.from);
   const lastStats = planStats(habit, state.entries, last.from, last.to, state.pausedUntil, state.transfers);
+  const selectedPlan = selectedDate ? planAt(habit, selectedDate) : null;
 
   const dayClass = (date: string) => {
     const e = state.entries[date];
@@ -103,7 +104,7 @@ export default function CalendarScreen() {
 
       {selectedDate && <Card className="p-4 mt-4 space-y-3">
         <h2 className="font-bold">{selectedDate}</h2>
-        <p className="text-sm text-ink/70">План v{planAt(habit, selectedDate).version}: минимум {planAt(habit, selectedDate).targetMin}, обычный объём {planAt(habit, selectedDate).targetGoal} {planAt(habit, selectedDate).unit}.</p>
+        <p className="text-sm text-ink/70">План v{selectedPlan!.version}: минимум {selectedPlan!.noQuantity ? selectedPlan!.minimumText || 'минимальная версия' : selectedPlan!.targetMin}, обычный объём {selectedPlan!.noQuantity ? selectedPlan!.goalText || 'обычная версия' : `${selectedPlan!.targetGoal} ${selectedPlan!.unit}`}.</p>
         <p className="text-sm">{state.entries[selectedDate] ? `Сохранено: ${state.entries[selectedDate].check} · ${state.entries[selectedDate].value} ${planAt(habit, selectedDate).unit}` : state.transfers[selectedDate] ? `Перенесено на ${state.transfers[selectedDate]}` : !isScheduled(habit, selectedDate, state.pausedUntil, state.transfers) ? 'Нет обязательства: отдых или пауза.' : selectedDate >= today ? 'День ещё не закрыт, отсутствие отметки не является U.' : 'U: результат неизвестен, это не ноль.'}</p>
         {state.entries[selectedDate]?.note && <p className="text-sm break-words">{state.entries[selectedDate].note}</p>}
         {selectedDate <= today && (state.entries[selectedDate] || isScheduled(habit, selectedDate, state.pausedUntil, state.transfers)) && <>

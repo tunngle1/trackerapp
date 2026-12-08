@@ -5,7 +5,7 @@ import { useTelegram } from '../telegram';
 
 const SHOP_ITEMS = [
   { icon: icons.shell, name: 'Ракушка друга', price: 50, desc: 'Украшение для комнаты' },
-  { icon: icons.spring, name: 'Пружина энергии', price: 80, desc: '+10 энергии разово' },
+  { icon: icons.spring, name: 'Пружина энергии', price: 80, desc: 'Предпросмотр находки, без игрового эффекта' },
   { icon: icons.maple, name: 'Осенний лист', price: 120, desc: 'Редкий декор' },
   { icon: icons.crystal, name: 'Кристалл пути', price: 200, desc: 'Особый предмет' },
 ];
@@ -51,7 +51,7 @@ export default function Pet() {
       {/* Магазин за монеты */}
       <Card className="p-4">
         <div className="flex items-center justify-between mb-3">
-          <div className="font-bold">Магазин</div>
+          <div className="font-bold">Предпросмотр предметов</div>
           <div className="text-sm font-bold text-amber-600">{state.coins} монет</div>
         </div>
         <div className="space-y-2">
@@ -62,17 +62,7 @@ export default function Pet() {
                 <div className="font-semibold text-sm">{item.name}</div>
                 <div className="text-xs text-ink/50">{item.desc}</div>
               </div>
-              <button
-                onClick={() => {
-                  if (state.coins >= item.price) {
-                    dispatch({ type: 'ADD_COINS', amount: -item.price });
-                    haptic('medium');
-                  }
-                }}
-                className={`shrink-0 rounded-xl px-2.5 py-1.5 text-sm font-bold ${state.coins >= item.price ? 'bg-amber-500 text-white' : 'bg-ink/10 text-ink/40'}`}
-              >
-                {item.price}¢
-              </button>
+              <span className="shrink-0 rounded-xl bg-ink/5 px-2.5 py-2 text-xs text-ink/70">Без покупки</span>
             </div>
           ))}
         </div>

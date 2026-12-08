@@ -7,11 +7,48 @@ export default async function run(page, ui) {
   await page.getByRole('button', { name: /Начать/ }).first().waitFor();
   const fresh = await ui.snapshot();
   assert(fresh.includes('Начать'));
+  await page.getByRole('button', { name: 'Начать тестирование', exact: true }).click();
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await page.getByLabel('Моя привычка', { exact: true }).fill('Читать учебник');
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await page.getByLabel('Сколько готов делать даже в сложный день?', { exact: true }).fill('0,5');
+  await page.getByLabel('А сколько хочешь делать, когда всё идёт по плану?', { exact: true }).fill('0,25');
+  assert.equal(await page.getByRole('button', { name: 'Дальше', exact: true }).isDisabled(), true);
+  await page.getByLabel('А сколько хочешь делать, когда всё идёт по плану?', { exact: true }).fill('1,5');
+  await page.reload();
+  await page.getByRole('heading', { name: 'Две планки', exact: true }).waitFor();
+  assert.equal(await page.getByLabel('Сколько готов делать даже в сложный день?', { exact: true }).inputValue(), '0,5');
+  await page.getByRole('button', { name: 'Две текстовые версии', exact: true }).click();
+  await page.getByLabel('Мой минимум', { exact: true }).fill('Открыть учебник и прочитать абзац');
+  await page.getByLabel('Мой обычный объём', { exact: true }).fill('Разобрать одно упражнение');
+  await page.screenshot({ path: 'qa-onboarding-mobile.png', fullPage: true });
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await page.getByLabel('Часовой пояс', { exact: true }).fill('Europe/Moscow');
+  await page.getByRole('button', { name: 'Сб', exact: true }).click();
+  await page.getByRole('button', { name: 'Вс', exact: true }).click();
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await page.getByRole('button', { name: 'Сохранить мой план', exact: true }).click();
+  await page.getByRole('button', { name: 'Ещё', exact: true }).waitFor();
+  const onboarded = await page.evaluate(() => JSON.parse(localStorage.getItem('mewego-state-v1')));
+  assert.equal(onboarded.onboarding.habit.minimumText, 'Открыть учебник и прочитать абзац');
+  assert.equal(onboarded.onboarding.habit.timezone, 'Europe/Moscow');
+  assert.equal(await page.evaluate(() => localStorage.getItem('mewego-onboarding-draft-v3')), null);
+  for (const [label, check] of [['M · минимум', 'M'], ['F · полностью', 'F'], ['P · действие ниже минимума', 'P']]) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await page.waitForFunction(expected => Object.values(JSON.parse(localStorage.getItem('mewego-state-v1')).entries).some(e => e.check === expected), check);
+  }
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('mewego-state-v1')); s.onboarding.habit.noQuantity = false; s.onboarding.habit.targetMin = 0.5; s.onboarding.habit.targetGoal = 1.5; localStorage.setItem('mewego-state-v1', JSON.stringify(s)); });
+  await page.reload();
+  await page.getByRole('button', { name: 'Ещё', exact: true }).waitFor();
+  const migratedDecimal = await page.evaluate(() => JSON.parse(localStorage.getItem('mewego-state-v1')).onboarding.habit.targetMin);
+  assert.equal(migratedDecimal, 0.5);
   await page.evaluate(() => localStorage.setItem('mewego-state-v1', '{broken'));
   await page.reload();
   await page.getByRole('button', { name: /Начать/ }).first().waitFor();
   await page.evaluate(() => localStorage.setItem('mewego-state-v1', JSON.stringify({
-    onboarded: true, pro: false, energy: 0, entries: {},
+    onboarded: true, pro: false, energy: 0, coins: 1000, entries: {}, settings: { animations: false },
     onboarding: { character: 'robot', heroName: 'МиВиГо', heroEnabled: true, trackName: 'Проверка', habit: {
       id: 'qa', name: 'Читать каждый день', sphere: 'Дело', targetMin: 5, targetGoal: 20, unit: 'мин', unitKind: 'minutes', noQuantity: false,
       days: [0, 1, 2, 3, 4, 5, 6], reminderTime: null, reminderOn: false, startDate: '2026-11-01', anchorEvent: '', cycleDays: 90, version: 1,
@@ -63,6 +100,11 @@ export default async function run(page, ui) {
   assert.equal(reducerResults.oldPlanVersion, reducerResults.todayPlanVersion);
   assert.equal(reducerResults.pastScheduled, 7);
   assert.equal(reducerResults.migratedPro, true);
+  assert.equal(await page.locator('.animate-floaty').first().evaluate(e => getComputedStyle(e).animationName), 'none');
+  await page.getByRole('button', { name: 'Герой', exact: true }).click();
+  await page.getByText('Предпросмотр предметов', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /¢/ }).count(), 0);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mewego-state-v1')).coins), 1000);
 
   await page.getByRole('button', { name: 'Ещё', exact: true }).click();
   await page.getByRole('button', { name: 'Посмотреть финансовый модуль' }).click();

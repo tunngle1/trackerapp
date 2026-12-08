@@ -88,6 +88,22 @@ img {
 }
 .animate-fade-up { animation: fadeUp 0.4s ease-out both; }
 
+.app-shell[data-motion="off"] *,
+.app-shell[data-motion="off"] *::before,
+.app-shell[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 .card {
   background: rgba(255, 255, 255, 0.75);
   border: 1px solid rgba(43, 33, 24, 0.08);

@@ -1,6 +1,6 @@
 import type { Habit } from './types';
 
-export type PlanSnapshot = Pick<Habit, 'version' | 'targetMin' | 'targetGoal' | 'days' | 'unit' | 'unitKind' | 'noQuantity' | 'reminderTime' | 'reminderOn' | 'anchorEvent'> & { effectiveFrom: string };
+export type PlanSnapshot = Pick<Habit, 'version' | 'targetMin' | 'targetGoal' | 'days' | 'unit' | 'unitKind' | 'noQuantity' | 'reminderTime' | 'reminderOn' | 'anchorEvent' | 'timezone' | 'minimumText' | 'goalText'> & { effectiveFrom: string };
 export type PauseRange = { from: string; to: string };
 
 export function planAt(habit: Habit, date: string): Habit {

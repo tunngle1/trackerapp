@@ -30,6 +30,9 @@ export interface Habit {
   version: number;
   planHistory?: PlanSnapshot[];
   pauseRanges?: PauseRange[];
+  timezone?: string;
+  minimumText?: string;
+  goalText?: string;
 }
 
 export interface OnboardingData {

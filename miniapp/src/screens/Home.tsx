@@ -89,30 +89,30 @@ export default function Home() {
               <div className="mt-4 grid grid-cols-2 gap-3 max-[380px]:grid-cols-1">
                 <div className="rounded-2xl bg-teal-50 border border-teal-100 p-3">
                   <div className="text-xs font-bold text-teal-700">Минимум · M</div>
-                  <div className="text-lg font-black">{habit.noQuantity ? 'Сделано' : formatUnit(habit.targetMin, habit)}</div>
+                  <div className="text-lg font-black">{habit.noQuantity ? habit.minimumText || 'Минимальная версия' : formatUnit(habit.targetMin, habit)}</div>
                 </div>
-                {!habit.noQuantity && <div className="rounded-2xl bg-orange-50 border border-orange-100 p-3">
+                <div className="rounded-2xl bg-orange-50 border border-orange-100 p-3">
                   <div className="text-xs font-bold text-orange-600">Обычная цель · F</div>
-                  <div className="text-lg font-black">{formatUnit(habit.targetGoal, habit)}</div>
-                </div>}
+                  <div className="text-lg font-black">{habit.noQuantity ? habit.goalText || 'Обычная версия' : formatUnit(habit.targetGoal, habit)}</div>
+                </div>
               </div>
 
               {todayEntry && (
                 <div className="mt-4 rounded-2xl bg-white/75 border border-ink/10 p-3 text-sm">
-                  <b>Сохранено:</b> {todayEntry.check === 'S' ? 'действия не было' : habit.noQuantity ? 'сделано' : formatUnit(todayEntry.value, habit)}
+                  <b>Сохранено:</b> {todayEntry.check === 'S' ? 'действия не было' : habit.noQuantity ? todayEntry.check === 'F' ? habit.goalText || 'обычная версия' : todayEntry.check === 'M' ? habit.minimumText || 'минимальная версия' : 'действие ниже минимума' : formatUnit(todayEntry.value, habit)}
                   {todayEntry.check === 'P' && <div className="text-ink/60 mt-1">Факт ниже минимума учтён отдельно, без игрового зачёта.</div>}
                   {todayEntry.note && <div className="text-ink/60 mt-1">Заметка: {todayEntry.note}</div>}
                 </div>
               )}
 
-              <div className={`mt-5 grid gap-2 ${habit.noQuantity ? 'grid-cols-1' : 'grid-cols-2 max-[380px]:grid-cols-1'}`}>
-                <button onClick={() => logToday(habit.targetMin, note.trim() || undefined)} className="min-h-14 rounded-2xl bg-teal-700 px-3 py-3 text-white font-bold leading-tight active:scale-95 transition shadow-lg shadow-teal-900/20">
-                  {habit.noQuantity ? 'Сделано' : 'M · минимум'}
+              <div className="mt-5 grid gap-2 grid-cols-2 max-[380px]:grid-cols-1">
+                <button onClick={() => habit.noQuantity ? dispatch({ type: 'LOG_CHECK', date: today, check: 'M', value: 1, note: note.trim() || undefined }) : logToday(habit.targetMin, note.trim() || undefined)} className="min-h-14 rounded-2xl bg-teal-700 px-3 py-3 text-white font-bold leading-tight active:scale-95 transition shadow-lg shadow-teal-900/20">
+                  M · минимум
                 </button>
-                {!habit.noQuantity && <button onClick={() => logToday(habit.targetGoal, note.trim() || undefined)} className="min-h-14 rounded-2xl bg-orange-500 px-3 py-3 text-white font-bold leading-tight active:scale-95 transition shadow-lg shadow-orange-900/20">F · полностью</button>}
+                <button onClick={() => habit.noQuantity ? dispatch({ type: 'LOG_CHECK', date: today, check: 'F', value: 1, note: note.trim() || undefined }) : logToday(habit.targetGoal, note.trim() || undefined)} className="min-h-14 rounded-2xl bg-orange-500 px-3 py-3 text-white font-bold leading-tight active:scale-95 transition shadow-lg shadow-orange-900/20">F · полностью</button>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 max-[380px]:grid-cols-1">
-                {!habit.noQuantity && <button onClick={askCustomResult} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-teal-800">Свой результат / P</button>}
+                <button onClick={() => habit.noQuantity ? dispatch({ type: 'LOG_CHECK', date: today, check: 'P', value: 1, note: note.trim() || undefined }) : askCustomResult()} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-teal-800">{habit.noQuantity ? 'P · действие ниже минимума' : 'Свой результат / P'}</button>
                 <button onClick={() => dispatch({ type: 'LOG_CHECK', date: today, check: 'S', note: note.trim() || undefined })} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-ink/70">S · не было</button>
                 {!todayEntry && <button onClick={transferToday} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-ink/70">Перенести</button>}
                 <button onClick={() => setNoteOpen(v => !v)} className="min-h-11 rounded-2xl border border-ink/10 bg-white/75 px-3 py-2 text-sm font-bold text-ink/70">Заметка</button>

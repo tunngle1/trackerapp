@@ -1,0 +1,90 @@
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
+import type { AppState } from '../src/types.ts';
+import type { Database } from './database.ts';
+import { ApiError, checksum, creditedDates, defaultState } from './domain.ts';
+
+export const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex');
+const newToken = () => randomBytes(32).toString('base64url');
+export function equalSecret(a: string, b: string) { return timingSafeEqual(Buffer.from(tokenHash(a)), Buffer.from(tokenHash(b))); }
+export interface Snapshot { accountId: string; revision: number; state: AppState; mode: string }
+function snapshot(row: Record<string, unknown>): Snapshot {
+  return { accountId: String(row.account_id), revision: Number(row.revision), state: row.payload as AppState, mode: String(row.mode ?? 'test') };
+}
+export class Repository {
+  constructor(private db: Database) {}
+  async limit(bucket: string, maximum: number, seconds: number) {
+    const window = new Date(Math.floor(Date.now() / (seconds * 1000)) * seconds * 1000).toISOString();
+    const [row] = await this.db.query(`INSERT INTO mewego_rate_limits(bucket, window_start, attempts) VALUES ($1,$2,1)
+      ON CONFLICT (bucket,window_start) DO UPDATE SET attempts=mewego_rate_limits.attempts+1 RETURNING attempts`, [bucket, window]);
+    if (Number(row.attempts) > maximum) throw new ApiError(429, 'RATE_LIMIT', 'Слишком много запросов. Попробуй позже.');
+  }
+  async createTestAccount() {
+    const id = randomUUID(), sessionToken = newToken(), recoveryCode = `mwg_${newToken()}`;
+    const state = defaultState();
+    await this.db.transaction([
+      { text: `INSERT INTO mewego_accounts(id,mode,recovery_hash) VALUES ($1,'test',$2)`, values: [id, tokenHash(recoveryCode)] },
+      { text: 'INSERT INTO mewego_states(account_id,payload) VALUES ($1,$2::jsonb)', values: [id, JSON.stringify(state)] },
+      { text: `INSERT INTO mewego_sessions(token_hash,account_id,expires_at) VALUES ($1,$2,now()+interval '30 days')`, values: [tokenHash(sessionToken), id] },
+    ]);
+    return { accountId: id, revision: 0, state, mode: 'test', sessionToken, recoveryCode };
+  }
+  async recover(recoveryCode: string) {
+    const [account] = await this.db.query('SELECT id FROM mewego_accounts WHERE recovery_hash=$1', [tokenHash(recoveryCode)]);
+    if (!account) throw new ApiError(401, 'INVALID_RECOVERY', 'Код восстановления не найден.');
+    const sessionToken = newToken();
+    await this.db.query(`INSERT INTO mewego_sessions(token_hash,account_id,expires_at) VALUES ($1,$2,now()+interval '30 days')`, [tokenHash(sessionToken), account.id]);
+    return { ...await this.load(String(account.id)), sessionToken };
+  }
+  async authenticate(token: string | undefined): Promise<string> {
+    if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new ApiError(401, 'AUTH_REQUIRED', 'Открой серверную сессию или восстанови доступ.');
+    const [row] = await this.db.query('SELECT account_id FROM mewego_sessions WHERE token_hash=$1 AND expires_at>now()', [tokenHash(token)]);
+    if (!row) throw new ApiError(401, 'AUTH_REQUIRED', 'Сессия завершилась. Локальная история сохранена.');
+    return String(row.account_id);
+  }
+  async load(id: string): Promise<Snapshot> {
+    const [row] = await this.db.query('SELECT s.*,a.mode FROM mewego_states s JOIN mewego_accounts a ON a.id=s.account_id WHERE account_id=$1', [id]);
+    if (!row) throw new ApiError(404, 'ACCOUNT_NOT_FOUND', 'Тестовый аккаунт не найден.');
+    return snapshot(row);
+  }
+  async receipt(id: string, operationId: string, hash: string): Promise<Snapshot | null> {
+    const [receipt] = await this.db.query('SELECT request_hash FROM mewego_operation_receipts WHERE account_id=$1 AND operation_id=$2', [id, operationId]);
+    if (!receipt) return null;
+    if (receipt.request_hash !== hash) throw new ApiError(409, 'IDEMPOTENCY_MISMATCH', 'Идентификатор уже использован для другой операции.');
+    return this.load(id);
+  }
+  async commit(previous: Snapshot, next: AppState, operationId: string, requestHash: string, importedChecksum?: string): Promise<Snapshot> {
+    const before = creditedDates(previous.state), after = creditedDates(next);
+    const changes = [...new Set([...before, ...after])].filter(date => before.has(date) !== after.has(date)).map(date => ({ id: randomUUID(), date, xp: after.has(date) ? 10 : -10, coins: after.has(date) ? 1 : -1 }));
+    const [row] = await this.db.query(`WITH changed AS (
+      UPDATE mewego_states SET payload=$1::jsonb,revision=revision+1,updated_at=now()
+      WHERE account_id=$2 AND revision=$3
+        AND NOT EXISTS (SELECT 1 FROM mewego_operation_receipts WHERE account_id=$2 AND operation_id=$4)
+        AND ($7::text IS NULL OR (revision=0 AND NOT EXISTS(SELECT 1 FROM mewego_imports WHERE account_id=$2)))
+      RETURNING *
+    ), receipt AS (
+      INSERT INTO mewego_operation_receipts(account_id,operation_id,request_hash,revision)
+      SELECT account_id,$4,$5,revision FROM changed RETURNING revision
+    ), ledger AS (
+      INSERT INTO mewego_game_ledger(id,account_id,operation_id,local_date,delta_xp,delta_coins)
+      SELECT item.id,c.account_id,$4,item.date,item.xp,item.coins FROM changed c
+      CROSS JOIN jsonb_to_recordset($6::jsonb) AS item(id uuid,date date,xp integer,coins integer)
+    ), imported AS (
+      INSERT INTO mewego_imports(account_id,operation_id,source_checksum)
+      SELECT account_id,$4,$7 FROM changed WHERE $7::text IS NOT NULL
+    ) SELECT * FROM changed`, [JSON.stringify(next), previous.accountId, previous.revision, operationId, requestHash, JSON.stringify(changes), importedChecksum ?? null]);
+    if (row) return { ...snapshot(row), mode: previous.mode };
+    const repeated = await this.receipt(previous.accountId, operationId, requestHash);
+    if (repeated) return repeated;
+    throw new ApiError(409, 'REVISION_CONFLICT', 'Данные изменились на другом устройстве. Нужно обновить историю.');
+  }
+  async signOut(token: string) { await this.db.query('DELETE FROM mewego_sessions WHERE token_hash=$1', [tokenHash(token)]); }
+  async removeAccount(id: string) { await this.db.query('DELETE FROM mewego_accounts WHERE id=$1', [id]); }
+  async ledger(id: string) { return this.db.query('SELECT local_date,delta_xp,delta_coins,created_at FROM mewego_game_ledger WHERE account_id=$1 ORDER BY created_at', [id]); }
+  async importAllowed(id: string) {
+    const current = await this.load(id);
+    const imports = await this.db.query('SELECT account_id FROM mewego_imports WHERE account_id=$1', [id]);
+    if (current.revision !== 0 || imports.length) throw new ApiError(409, 'IMPORT_NOT_EMPTY', 'Импорт разрешён только в пустой серверный профиль. Обе истории сохранены.');
+    return current;
+  }
+}
+export { checksum };
