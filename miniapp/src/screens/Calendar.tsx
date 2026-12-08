@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { currentWeekBounds, isScheduled, planStats, todayStr } from '../store';
 import { useStore } from '../store';
-import { Card } from '../components/ui';
+import { Card, GhostButton } from '../components/ui';
+import { planAt } from '../schedule';
 import { icons } from '../data/assets';
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -19,7 +20,10 @@ function prevWeek(from: string) {
 }
 
 export default function CalendarScreen() {
-  const { state } = useStore();
+  const { state, dispatch } = useStore();
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [result, setResult] = useState('');
+  const [error, setError] = useState('');
   const habit = state.onboarding!.habit;
   const now = new Date();
   const today = todayStr(now);
@@ -48,8 +52,8 @@ export default function CalendarScreen() {
   const dayClass = (date: string) => {
     const e = state.entries[date];
     const scheduled = isScheduled(habit, date, state.pausedUntil, state.transfers);
-    const future = date > today;
-    const paused = state.pausedUntil && date <= state.pausedUntil && date >= habit.startDate;
+    const future = date >= today;
+    const paused = habit.pauseRanges?.some(p => p.from <= date && date <= p.to);
     const transferred = Boolean(state.transfers[date]);
     const transferredTo = Object.values(state.transfers).includes(date);
     if (e?.check === 'F') return 'bg-orange-500 text-white';
@@ -60,15 +64,15 @@ export default function CalendarScreen() {
     if (paused) return 'bg-sky-100 text-sky-700';
     if (!scheduled) return 'bg-ink/5 text-ink/30';
     if (future) return 'bg-white/80 text-ink/60 border border-ink/10';
-    return 'bg-red-50 text-red-500 border border-red-100';
+    return 'bg-white/80 text-ink/70 border border-dashed border-ink/30';
   };
 
   return (
     <div className="px-5 pt-8 pb-2">
       <div className="flex items-center justify-between mb-4">
-        <button onClick={() => setOffset(o => o - 1)} className="w-10 h-10 rounded-full bg-white/80 border border-ink/10 font-black">‹</button>
+        <button aria-label="Предыдущий месяц привычки" onClick={() => setOffset(o => o - 1)} className="w-10 h-10 rounded-full bg-white/80 border border-ink/10 font-black">‹</button>
         <div className="font-black text-lg capitalize">{monthName}</div>
-        <button onClick={() => setOffset(o => o + 1)} className="w-10 h-10 rounded-full bg-white/80 border border-ink/10 font-black">›</button>
+        <button aria-label="Следующий месяц привычки" onClick={() => setOffset(o => o + 1)} className="w-10 h-10 rounded-full bg-white/80 border border-ink/10 font-black">›</button>
       </div>
 
       <Card className="p-4">
@@ -79,9 +83,9 @@ export default function CalendarScreen() {
           {days.map((date, i) => {
             if (!date) return <div key={i} />;
             return (
-              <div key={date} className={`aspect-square rounded-xl flex flex-col items-center justify-center text-sm relative ${dayClass(date)} ${date === today ? 'ring-2 ring-teal-900' : ''}`}>
-                <span className="font-bold">{parseInt(date.slice(-2))}</span>
-              </div>
+              <button key={date} aria-label={`${date}: ${state.entries[date]?.check ?? (date >= today ? 'план или отдых' : isScheduled(habit, date, state.pausedUntil, state.transfers) ? 'U нет отметки' : 'нет обязательства')}`} aria-pressed={selectedDate === date} onClick={() => { setSelectedDate(date); setResult(String(state.entries[date]?.value ?? '')); setError(''); }} className={`min-h-11 rounded-xl flex flex-col items-center justify-center text-sm relative ${dayClass(date)} ${date === today ? 'ring-2 ring-teal-900' : ''}`}>
+                <span className="font-bold">{parseInt(date.slice(-2))}</span><span className="text-[10px]">{state.entries[date]?.check ?? (state.transfers[date] ? '→' : '')}</span>
+              </button>
             );
           })}
         </div>
@@ -92,10 +96,23 @@ export default function CalendarScreen() {
           <Legend color="bg-stone-200" text="S не было" />
           <Legend color="bg-violet-100" text="перенос" />
           <Legend color="bg-ink/5" text="отдых" />
-          <Legend color="bg-red-50 border border-red-100" text="U нет отметки" />
+          <Legend color="bg-white border border-dashed border-ink/30" text="U нет отметки" />
           <Legend color="bg-sky-100" text="пауза" />
         </div>
       </Card>
+
+      {selectedDate && <Card className="p-4 mt-4 space-y-3">
+        <h2 className="font-bold">{selectedDate}</h2>
+        <p className="text-sm text-ink/70">План v{planAt(habit, selectedDate).version}: минимум {planAt(habit, selectedDate).targetMin}, обычный объём {planAt(habit, selectedDate).targetGoal} {planAt(habit, selectedDate).unit}.</p>
+        <p className="text-sm">{state.entries[selectedDate] ? `Сохранено: ${state.entries[selectedDate].check} · ${state.entries[selectedDate].value} ${planAt(habit, selectedDate).unit}` : state.transfers[selectedDate] ? `Перенесено на ${state.transfers[selectedDate]}` : !isScheduled(habit, selectedDate, state.pausedUntil, state.transfers) ? 'Нет обязательства: отдых или пауза.' : selectedDate >= today ? 'День ещё не закрыт, отсутствие отметки не является U.' : 'U: результат неизвестен, это не ноль.'}</p>
+        {state.entries[selectedDate]?.note && <p className="text-sm break-words">{state.entries[selectedDate].note}</p>}
+        {selectedDate <= today && (state.entries[selectedDate] || isScheduled(habit, selectedDate, state.pausedUntil, state.transfers)) && <>
+          {planAt(habit, selectedDate).noQuantity ? <div className="flex flex-wrap gap-2"><GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', date: selectedDate, check: 'M' })}>M минимум</GhostButton><GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', date: selectedDate, check: 'F' })}>F обычный объём</GhostButton></div> : <form className="space-y-2" onSubmit={e => { e.preventDefault(); const value = Number(result.trim().replace(',', '.')); if (!result.trim() || !Number.isFinite(value) || value < 0) return setError('Укажи неотрицательное число.'); dispatch({ type: 'LOG_ENTRY', date: selectedDate, value, note: state.entries[selectedDate]?.note }); setError(''); }}><label className="block text-sm font-semibold">Фактический объём<input className="mt-1 w-full min-h-11 rounded-xl border border-ink/20 bg-white p-3" inputMode="decimal" value={result} onChange={e => setResult(e.target.value)} /></label><button className="min-h-11 rounded-xl bg-teal-700 text-white px-4 py-2 font-semibold" type="submit">Сохранить исправление</button></form>}
+          <div className="flex flex-wrap gap-2"><GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', date: selectedDate, check: 'S' })}>S действия не было</GhostButton>{state.entries[selectedDate] && <GhostButton onClick={() => { if (confirm('Убрать актуальную отметку? Предыдущая версия останется в истории исправлений.')) dispatch({ type: 'CLEAR_ENTRY', date: selectedDate }); }}>Убрать отметку</GhostButton>}</div>
+        </>}
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        <details><summary className="min-h-11 py-3 cursor-pointer text-sm">История исправлений</summary>{(state.entryRevisions[selectedDate] ?? []).map((entry, i) => <p className="text-sm" key={i}>{entry.check} · {entry.value} · план v{entry.planVersion} · записано {entry.recordedAt}</p>)}</details>
+      </Card>}
 
       <Card className="p-4 mt-4">
         <div className="font-bold">Текущая неделя</div>
@@ -103,7 +120,7 @@ export default function CalendarScreen() {
           Запланировано до конца недели — {weekStats.planned}. Уже наступило — {weekStats.elapsedPlanned}. Выполнено — {weekStats.done}.
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-          <Metric value={weekStats.min} label="M/F зачёт" />
+          <Metric value={weekStats.done} label="M/F зачёт" />
           <Metric value={weekStats.attempts + weekStats.skipped + weekStats.unknown} label="P/S/U" />
           <Metric value={weekStats.elapsedPlanned ? `${Math.round((weekStats.done / weekStats.elapsedPlanned) * 100)}%` : '—'} label="ритм" />
         </div>

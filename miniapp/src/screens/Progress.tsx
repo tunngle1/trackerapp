@@ -1,5 +1,5 @@
 import { useStore, currentWeekBounds, planStats } from '../store';
-import { localInsights } from '../analytics';
+import { intervalStats, localInsights } from '../analytics';
 import { Card, ProgressBar } from '../components/ui';
 import { icons, scenes, stageImage } from '../data/assets';
 
@@ -23,6 +23,8 @@ export default function Progress() {
   const totalDone = Object.values(state.entries).filter(e => e.habitId === habit.id && e.done).length;
   const totalFull = Object.values(state.entries).filter(e => e.habitId === habit.id && e.full).length;
   const insights = localInsights(habit, state);
+  const interval = intervalStats(habit, state, week.from, week.to);
+  const pct = (value: number | null) => value === null ? '—' : `${Math.round(value * 100)}%`;
   const reflections = Object.values(state.reflections).filter(r => r.gratitude || r.contribution).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
 
   const createStoryCard = async () => {
@@ -52,7 +54,7 @@ export default function Progress() {
     wrapText(ctx, `раз(а) я выполнил(а): ${habit.name}`, 150, 610, 760, 58);
     ctx.font = '500 38px Segoe UI, Arial';
     ctx.fillStyle = 'rgba(43,33,24,0.72)';
-    wrapText(ctx, `За эту неделю: ${weekData.done} из ${weekData.elapsedPlanned || weekData.planned} наступивших запланированных дней. Полная цель — ${weekData.full} раз(а).`, 150, 800, 760, 52);
+    wrapText(ctx, `За эту неделю: ${weekData.done} из ${weekData.elapsedPlanned} наступивших запланированных дней. Полная цель — ${weekData.full} раз(а).`, 150, 800, 760, 52);
 
     const hero = await loadImage(stageImage(kind, stage));
     ctx.drawImage(hero, 300, 1040, 480, 480);
@@ -91,8 +93,8 @@ export default function Progress() {
         <div className="grid grid-cols-2 gap-3 min-[390px]:gap-4 max-[340px]:grid-cols-1">
           <div>
             <div className="text-xs text-ink/50 mb-1">Эта неделя</div>
-            <div className="text-2xl min-[390px]:text-3xl font-black text-teal-700">{weekData.done}/{weekData.elapsedPlanned || weekData.planned}</div>
-            <ProgressBar value={weekData.done} max={Math.max(1, weekData.elapsedPlanned || weekData.planned)} barClass="bg-teal-600" className="mt-2" />
+            <div className="text-2xl min-[390px]:text-3xl font-black text-teal-700">{weekData.done}/{weekData.elapsedPlanned}</div>
+            <ProgressBar value={weekData.done} max={Math.max(1, weekData.elapsedPlanned)} barClass="bg-teal-600" className="mt-2" />
           </div>
           <div>
             <div className="text-xs text-ink/50 mb-1">Прошлая неделя</div>
@@ -100,18 +102,14 @@ export default function Progress() {
             <ProgressBar value={prevWeek.done} max={Math.max(1, prevWeek.planned)} barClass="bg-ink/20" className="mt-2" />
           </div>
         </div>
-        {prevWeek.planned > 0 && weekData.done !== prevWeek.done && (
-          <div className="mt-3 text-sm font-semibold text-teal-700">
-            {weekData.done > prevWeek.done ? `На ${weekData.done - prevWeek.done} больше, чем на прошлой неделе.` : `На ${prevWeek.done - weekData.done} меньше, чем на прошлой неделе.`}
-          </div>
-        )}
+        <p className="mt-3 text-sm text-ink/70">Текущая неделя ещё не завершена. Эти числа не доказывают рост или снижение относительно целой прошлой недели.</p>
       </Card>
 
       <div className="grid grid-cols-3 gap-2 min-[390px]:gap-3">
         {[
           { icon: icons.gear, v: state.xp, l: 'XP' },
           { icon: icons.chip, v: state.coins, l: 'монет' },
-          { icon: icons.battery, v: `${state.energy}/100`, l: 'энергия' },
+          { icon: icons.battery, v: `${state.energy}/3`, l: 'энергия' },
         ].map(s => (
           <Card key={s.l} className="p-3 flex flex-col items-center">
             <img src={s.icon} alt="" className="w-8 h-8 object-contain" />
@@ -126,13 +124,14 @@ export default function Progress() {
         <ul className="text-sm text-ink/70 space-y-2">
           <li>• Всего выполнено: {totalDone}. Полная цель — {totalFull}.</li>
           {weekData.elapsedPlanned > 0 && <li>• На этой неделе выполнено {weekData.done} из {weekData.elapsedPlanned} наступивших запланированных дней.</li>}
-          <li>• Фактические отметки: F={weekData.full}, M={Math.max(0, weekData.min - weekData.full)}, P={weekData.attempts}, S={weekData.skipped}, U={weekData.unknown}.</li>
-          {weekData.done === 0 && <li>• Сегодня можно начать с минимума. Этого достаточно, чтобы маршрут продолжился.</li>}
+          <li>• Фактические отметки: F={weekData.full}, M={weekData.min}, P={weekData.attempts}, S={weekData.skipped}, U={weekData.unknown}.</li>
+          {interval.n > 0 ? <><li>Достижение планки: {interval.f + interval.m} из {interval.n}, границы {pct(interval.lower)}–{pct(interval.upper)} из-за неизвестных отметок.</li><li>Факт действия: {pct(interval.fact)}. Полнота отметок: {pct(interval.completeness)}. Это не оценка личности и не доверительный интервал.</li></> : <li>Нет закрытых обязательств — процент не рассчитывается.</li>}
+          {weekData.done === 0 && <li>• Если по плану есть действие, можно начать с минимума.</li>}
         </ul>
       </Card>
 
       <Card className="p-4">
-        <div className="font-bold mb-2">Наблюдения по правилам 2.0</div>
+        <div className="font-bold mb-2">Факты по записям</div>
         <div className="space-y-2">
           {insights.map(i => (
             <div key={i.ruleId} className="rounded-2xl bg-white/70 border border-ink/10 p-3">

@@ -6,6 +6,7 @@ import { Card, ProgressBar, StatChip } from '../components/ui';
 import DailyReflection from './DailyReflection';
 import { characterLine, contextForBarrier } from '../data/content';
 import type { BarrierKind } from '../types';
+import { planAt, validLocalDate, scheduledOn } from '../schedule';
 
 const REASONS: { key: BarrierKind; title: string; advice: string }[] = [
   { key: 'time', title: 'Не хватает времени', advice: 'Проверь реальное окно и при необходимости уменьши объём.' },
@@ -23,7 +24,7 @@ export default function Home() {
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState(todayEntry?.note ?? '');
   const ob = state.onboarding!;
-  const habit = ob.habit;
+  const habit = planAt(ob.habit, today);
   const kind = ob.character;
   const check = todayEntry?.check;
   const status = isPaused ? 'Пауза. Прогресс сохранён.' : check === 'F' || check === 'M' ? 'Сегодня получилось.' : check === 'P' ? 'Попытка сохранена.' : check === 'S' ? 'Отсутствие отмечено честно.' : habitActiveToday ? 'Можно начать с минимума.' : 'Сегодня день отдыха по расписанию.';
@@ -41,13 +42,17 @@ export default function Home() {
     if (habit.noQuantity) return logToday(1, note.trim() || undefined);
     const v = prompt(`Сколько получилось? Укажи число в ${habit.unit}.`, String(todayEntry?.value ?? habit.targetMin));
     if (v == null) return;
-    logToday(Math.max(0, parseInt(v) || 0), note.trim() || undefined);
+    const value = Number(v.trim().replace(',', '.'));
+    if (!v.trim() || !Number.isFinite(value) || value < 0) return alert('Укажи неотрицательное число.');
+    logToday(value, note.trim() || undefined);
   };
 
   const transferToday = () => {
     const target = prompt('На какую дату перенести? Формат ГГГГ-ММ-ДД', today);
     if (!target) return;
-    dispatch({ type: 'TRANSFER', from: today, to: target.trim() });
+    const to = target.trim();
+    if (!validLocalDate(to) || to <= today || state.entries[to] || scheduledOn(habit, to, state.pausedUntil, state.transfers) || Object.values(state.transfers).includes(to)) return alert('Выбери будущий день без другого обязательства или отметки.');
+    dispatch({ type: 'TRANSFER', from: today, to });
   };
 
   return (
@@ -146,9 +151,9 @@ export default function Home() {
         <Card className="p-4 animate-fade-up">
           <div className="flex justify-between text-sm font-semibold mb-2">
             <span>Эта неделя</span>
-            <span className="text-ink/50">{weekStats.done}/{weekStats.elapsedPlanned || weekStats.planned}</span>
+            <span className="text-ink/50">{weekStats.done}/{weekStats.elapsedPlanned}</span>
           </div>
-          <ProgressBar value={weekStats.done} max={Math.max(1, weekStats.elapsedPlanned || weekStats.planned)} barClass="bg-teal-600" />
+          <ProgressBar value={weekStats.done} max={Math.max(1, weekStats.elapsedPlanned)} barClass="bg-teal-600" />
           <div className="text-xs text-ink/50 mt-2">F={weekStats.full}, M={weekStats.min}, P={weekStats.attempts}, S={weekStats.skipped}, U={weekStats.unknown}. Будущие дни не считаются пропусками.</div>
         </Card>
 
@@ -159,7 +164,7 @@ export default function Home() {
             <StatChip icon={icons.battery} value={`${state.energy}/3`} label="энергия" />
           </div>
           <div className="mt-3 text-xs text-ink/55">Зачёт: 10 XP и 1 монета за уникальный день с F или M. P, S и внеплановые действия сохраняются без игровой награды.</div>
-          {state.settings.characterReplies && <div className="mt-3 rounded-2xl bg-cream-dark/50 p-3 text-sm text-ink/70"><b>{ob.heroName}:</b> {characterLine(kind, today, 'today_opened')}</div>}
+          {state.settings.characterReplies && characterLine(kind, today, 'today_opened') && <div className="mt-3 rounded-2xl bg-cream-dark/50 p-3 text-sm text-ink/70"><b>{ob.heroName}:</b> {characterLine(kind, today, 'today_opened')}</div>}
         </Card>
       </div>
     </div>

@@ -111,8 +111,8 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
               <p className="text-white/90 mt-3 mb-6 text-base leading-relaxed">
                 Выбери одно действие. Отмечай, когда сделал. Смотри, как меняется твой результат.
               </p>
-              <PrimaryButton onClick={next} className="!bg-teal-700 !text-white shadow-2xl">Начать бесплатно</PrimaryButton>
-              <p className="text-white/75 text-xs mt-4 text-center">Тестовый доступ открыт: все функции доступны бесплатно.</p>
+              <PrimaryButton onClick={next} className="!bg-teal-700 !text-white shadow-2xl">Начать тестирование</PrimaryButton>
+              <p className="text-white/75 text-xs mt-4 text-center">Локальный тестовый доступ. Реальная оплата не подключена.</p>
             </div>
           </div>
         )}

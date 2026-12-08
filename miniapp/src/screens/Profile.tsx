@@ -1,5 +1,9 @@
-import { useState } from 'react';
-import { useStore } from '../store';
+import { lazy, Suspense, useState } from 'react';
+import { downloadJson } from '../export';
+
+const Finance = lazy(() => import('./Finance'));
+import { todayStr, useStore } from '../store';
+import { validLocalDate } from '../schedule';
 import { botImgs, icons, stageImage } from '../data/assets';
 import { Card, GhostButton } from '../components/ui';
 import { useTelegram } from '../telegram';
@@ -18,6 +22,9 @@ export default function Profile() {
   const { haptic } = useTelegram();
   const ob = state.onboarding!;
   const [showLetter, setShowLetter] = useState(!state.founderLetterRead);
+  const [financeOpen, setFinanceOpen] = useState(false);
+
+  if (financeOpen) return <Suspense fallback={<p role="status" className="p-5">Открываем записи…</p>}><Finance onBack={() => setFinanceOpen(false)} /></Suspense>;
 
   const editHabit = () => {
     const name = prompt('Название привычки', ob.habit.name);
@@ -32,9 +39,10 @@ export default function Profile() {
     if (anchor === null) return;
     const reminder = prompt('Время напоминания ЧЧ:ММ, пусто — выключить', ob.habit.reminderTime ?? '');
     if (reminder === null) return;
-    const minValue = Math.max(1, parseInt(min) || ob.habit.targetMin);
-    const goalValue = Math.max(minValue, parseInt(goal) || ob.habit.targetGoal);
-    const nextDays = daysInput.split(',').map(v => parseInt(v.trim())).filter(v => v >= 0 && v <= 6);
+    const minValue = Number(min.trim().replace(',', '.'));
+    const goalValue = Number(goal.trim().replace(',', '.'));
+    const nextDays = [...new Set(daysInput.split(',').map(v => v.trim() ? Number(v.trim()) : NaN))];
+    if (!name.trim() || name.trim().length > 160 || !Number.isFinite(minValue) || minValue <= 0 || !Number.isFinite(goalValue) || goalValue < minValue || !nextDays.length || nextDays.some(d => !Number.isInteger(d) || d < 0 || d > 6) || (reminder.trim() && !/^([01]\d|2[0-3]):[0-5]\d$/.test(reminder.trim()))) return alert('Проверь название (1–160 символов), положительные планки (минимум не больше цели), дни 0–6 и время ЧЧ:ММ.');
     dispatch({ type: 'UPDATE_HABIT', patch: { name: name.trim() || ob.habit.name, targetMin: minValue, targetGoal: goalValue, days: nextDays.length ? nextDays : ob.habit.days, anchorEvent: anchor.trim(), reminderTime: reminder.trim() || null, reminderOn: Boolean(reminder.trim()) } });
   };
 
@@ -58,7 +66,14 @@ export default function Profile() {
       </Card>
 
       <Card className="p-5">
+        <h2 className="font-bold text-lg">Мои деньги</h2>
+        <p className="text-sm text-ink/70 mt-2">Цели, операции и месячный план — по желанию, отдельно от привычек и игры.</p>
+        <GhostButton onClick={() => setFinanceOpen(true)} className="mt-3 w-full">{state.finance.enabled ? 'Открыть мои деньги' : 'Посмотреть финансовый модуль'}</GhostButton>
+      </Card>
+
+      <Card className="p-5">
         <div className="font-bold mb-3">Привычка и план</div>
+        <p className="text-sm text-ink/70 mb-3">Изменения графика и планок применяются с завтрашнего дня. Прошлая история сохраняется.</p>
         <div className="text-sm space-y-2 text-ink/70">
           <div className="flex flex-wrap justify-between gap-x-3 gap-y-1"><span>Название</span><span className="font-semibold text-ink text-right break-words">{ob.habit.name}</span></div>
           <div className="flex flex-wrap justify-between gap-x-3 gap-y-1"><span>Минимум / Цель</span><span className="font-semibold text-ink text-right">{ob.habit.targetMin} / {ob.habit.targetGoal} {ob.habit.unit}</span></div>
@@ -68,7 +83,7 @@ export default function Profile() {
         </div>
         <div className="grid grid-cols-2 gap-2 mt-4 max-[340px]:grid-cols-1">
           <GhostButton onClick={editHabit}>Изменить план</GhostButton>
-          <GhostButton onClick={() => { const until = prompt('Пауза до даты (ГГГГ-ММ-ДД), пусто — снять', state.pausedUntil ?? ''); if (until !== null) { dispatch({ type: 'PAUSE', until: until.trim() || null }); haptic('light'); } }}>{state.pausedUntil ? 'Пауза активна' : 'Пауза'}</GhostButton>
+          <GhostButton onClick={() => { const until = prompt('Пауза до даты (ГГГГ-ММ-ДД), пусто — снять', state.pausedUntil ?? ''); if (until !== null) { if (until.trim() && (!validLocalDate(until.trim()) || until.trim() < todayStr())) return alert('Нужна действительная дата не раньше сегодняшней.'); dispatch({ type: 'PAUSE', until: until.trim() || null }); haptic('light'); } }}>{state.pausedUntil ? 'Пауза активна' : 'Пауза'}</GhostButton>
         </div>
       </Card>
 
@@ -86,7 +101,7 @@ export default function Profile() {
       </Card>
 
       <Card className="p-5">
-        <div className="flex items-center gap-3 mb-3"><img src={botImgs.duo} alt="" className="w-14 h-14 object-contain" /><div className="font-bold">Письмо основателя</div></div>
+        <div className="flex items-center gap-3 mb-3"><img src={botImgs.duo} alt="" className="w-14 h-14 object-contain" /><div className="font-bold">О приложении</div></div>
         {showLetter ? (
           <div className="text-sm text-ink/80 space-y-2">
             <p>Привет! Спасибо, что начал(а) этот путь.</p>
@@ -99,7 +114,10 @@ export default function Profile() {
 
       <Card className="p-5">
         <div className="font-bold mb-2">Данные и поддержка</div>
-        <div className="text-sm text-ink/60">Локальная версия хранит данные на этом устройстве. История отличается от удаления; серверная синхронизация будет следующим этапом.</div>
+        <div className="text-sm text-ink/70">Локальная версия хранит данные на этом устройстве, без синхронизации. Экспорт содержит личные заметки и финансовые записи — сохраняй его в безопасном месте.</div>
+        <GhostButton onClick={() => downloadJson('mewego-local-export.json', { formatVersion: 3, exportedAt: new Date().toISOString(), state })} className="w-full mt-3">Экспортировать все мои данные</GhostButton>
+        <p className="mt-3 text-sm text-ink/70 break-words">Поддержка: <a className="underline" href="mailto:Natochka1987@yandex.ru">Natochka1987@yandex.ru</a>. Не отправляй пароли, коды или реквизиты карты.</p>
+        <details className="mt-3 text-sm"><summary className="min-h-11 py-3 cursor-pointer font-semibold">Документы и готовность версии 3.0</summary><div className="space-y-2 text-ink/80"><p>Юридический комплект 3.0 — проект на согласовании, не действующая оферта. Приём юридических согласий и сбор необязательной анкеты пока не включены.</p><p>Публичная продажа и автосписания выключены. Для веб-версии в ТЗ указаны 499 ₽; срок 30 суток требует подтверждения. В Telegram нужна отдельная утверждённая цена Stars.</p><p>Здесь нет платёжных методов и будущих списаний. Подтверждение оплаты и права доступа требуют серверной интеграции.</p><p>Старая библиотека контента 2.0 отключена. Файлы библиотеки 3.0 и контракт событий ожидаются отдельно. Чувствительные модули здоровья не подключены.</p><a href="https://telegram.org/tos/mini-apps" target="_blank" rel="noreferrer" className="underline block min-h-11 py-3">Условия Telegram Mini Apps</a></div></details>
         <GhostButton onClick={() => { if (confirm('Сбросить все локальные данные?')) dispatch({ type: 'RESET' }); }} className="w-full mt-4 text-red-500 border-red-200">Сбросить</GhostButton>
       </Card>
     </div>

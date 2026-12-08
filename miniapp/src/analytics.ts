@@ -21,6 +21,7 @@ export function intervalStats(habit: Habit, state: AppState, from: string, to: s
   for (let d = from; d <= to; d = addDaysLocal(d, 1)) {
     if (!countScheduled(habit, d, state.pausedUntil, state.transfers) || d > today) continue;
     const e: DayEntry | undefined = state.entries[d];
+    if (!e && d === today) continue;
     if (!e) u++;
     else if (e.check === 'F') f++;
     else if (e.check === 'M') m++;
@@ -61,10 +62,10 @@ export function localInsights(habit: Habit, state: AppState): Insight[] {
   if (count('conflict') >= 2) insights.push(rule('A26'));
   if (count('energy') >= 1) insights.push(rule('A30'));
   if (insights.length === 0 && current.n > 0) insights.push({ ruleId: 'LOCAL', kind: 'fact', text: `За последние 28 дней записано ${current.f + current.m + current.p + current.s} из ${current.n} известных отметок.`, action: 'Посмотреть записи' });
-  return insights.slice(0, 3);
+  return insights.filter(i => i.text).slice(0, 1);
 }
 
 function rule(id: string): Insight {
-  const r = ANALYTICS_RULES.find(x => x.id === id);
-  return { ruleId: id, kind: r?.kind ?? 'fact', text: r?.text ?? 'Есть новое наблюдение по записям.', action: r?.action ?? 'Посмотреть записи' };
+  const r = ANALYTICS_RULES.find(x => x.id === id && x.version === '3.0' && x.status === 'approved');
+  return { ruleId: id, kind: r?.kind ?? 'fact', text: r?.text ?? '', action: r?.action ?? 'Посмотреть записи' };
 }

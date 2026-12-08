@@ -1,5 +1,3 @@
-import contentCsv from './content_library.csv?raw';
-import analyticsCsv from './analytics_rules.csv?raw';
 import type { BarrierKind, CharacterKind } from '../types';
 
 export interface ContentRecord {
@@ -59,30 +57,8 @@ function table<T>(source: string, map: (r: Record<string, string>) => T): T[] {
   return rows.slice(1).filter(r => r.some(Boolean)).map(r => map(Object.fromEntries(head.map((h, i) => [h, r[i] ?? '']))));
 }
 
-export const CONTENT_LIBRARY = table<ContentRecord>(contentCsv, r => ({
-  id: r.id,
-  version: r.version,
-  category: r.category,
-  character: r.character,
-  text: r.text,
-  triggerEvent: r.trigger_event,
-  action: r.action,
-  priority: Number(r.priority || 0),
-  status: r.status,
-  active: r.active === 'True',
-  theme: r.theme,
-}));
-
-export const ANALYTICS_RULES = table<AnalyticsRule>(analyticsCsv, r => ({
-  id: r.id,
-  version: r.version,
-  condition: r.condition,
-  text: r.text,
-  action: r.action,
-  kind: r.kind,
-  cooldownDays: Number(r.cooldown_days || 0),
-  status: r.status,
-}));
+export const CONTENT_LIBRARY: ContentRecord[] = [];
+export const ANALYTICS_RULES: AnalyticsRule[] = [];
 
 function seed(input: string): number {
   let n = 0;
@@ -92,7 +68,7 @@ function seed(input: string): number {
 
 export function pickContent(category: string, trigger: string, key: string, character?: CharacterKind): ContentRecord | undefined {
   const records = CONTENT_LIBRARY.filter(r =>
-    r.category === category && r.triggerEvent === trigger && (!character || !r.character || r.character === character)
+    r.version === '3.0' && r.active && r.status === 'approved' && r.category === category && r.triggerEvent === trigger && (!character || !r.character || r.character === character)
   ).sort((a, b) => b.priority - a.priority || String(a.id ?? '').localeCompare(String(b.id ?? '')));
   if (!records.length) return undefined;
   return records[seed(`${category}:${trigger}:${key}:${character ?? ''}`) % records.length];
@@ -120,9 +96,9 @@ export function contextForBarrier(barrier: BarrierKind): { text: string; action:
 }
 
 export function characterLine(kind: CharacterKind, date: string, event = 'character_opened'): string {
-  return pickContent('character', event, `${kind}-${date}`, kind)?.text ?? 'Рядом, когда нужен спокойный следующий шаг.';
+  return pickContent('character', event, `${kind}-${date}`, kind)?.text ?? '';
 }
 
 export function uxText(id: string): string | undefined {
-  return CONTENT_LIBRARY.find(r => r.id === id)?.text;
+  return CONTENT_LIBRARY.find(r => r.id === id && r.version === '3.0' && r.active && r.status === 'approved')?.text;
 }

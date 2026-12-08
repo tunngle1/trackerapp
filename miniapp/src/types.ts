@@ -1,3 +1,6 @@
+import type { FinanceState } from './finance';
+import type { PauseRange, PlanSnapshot } from './schedule';
+
 export type CharacterKind = 'robot' | 'cat';
 export type CharacterState = 'wait' | 'sleep' | 'celebrate' | 'return';
 export type Sphere = 'Дело' | 'Тело' | 'Жизнь';
@@ -25,6 +28,8 @@ export interface Habit {
   anchorEvent: string;
   cycleDays: number;
   version: number;
+  planHistory?: PlanSnapshot[];
+  pauseRanges?: PauseRange[];
 }
 
 export interface OnboardingData {
@@ -55,6 +60,7 @@ export interface DayEntry {
   note?: string;
   transferredTo?: string;
   linkedFrom?: string;
+  planned?: boolean;
   updatedAt: string;
 }
 
@@ -84,6 +90,8 @@ export interface AppState {
   streak: number;
   energy: number; // 0..100 энергия дня
   entries: Record<string, DayEntry>;
+  entryRevisions: Record<string, DayEntry[]>;
+  finance: FinanceState;
   reflections: Record<string, ReflectionEntry>;
   transfers: Record<string, string>;
   pausedUntil: string | null;

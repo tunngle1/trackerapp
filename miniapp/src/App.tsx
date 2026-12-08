@@ -37,7 +37,7 @@ function Shell() {
     <div className="app-shell">
       {!inTelegram && (
         <div className="bg-amber-100 text-amber-800 text-xs text-center py-1.5 font-semibold">
-          Демо-режим: открой через Telegram-бота для полной версии
+          Локальная тестовая версия · без оплаты и серверной синхронизации
         </div>
       )}
       <div className="scroll-area">

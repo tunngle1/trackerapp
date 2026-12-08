@@ -1,5 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import type { AppState, BarrierKind, CheckStatus, DayEntry, Habit, OnboardingData, ReflectionEntry, UserSettings } from './types';
+
+import { emptyFinance, migrateFinance, reduceFinance, type FinanceCommand } from './finance';
+import { downloadJson } from './export';
+import { planAt, scheduledOn, validLocalDate, type PlanSnapshot } from './schedule';
 
 const KEY = 'mewego-state-v1';
 const XP_CREDIT = 10;
@@ -33,11 +37,7 @@ export function formatUnit(value: number, habit: Habit): string {
 }
 
 export function isScheduled(habit: Habit, date: string, pausedUntil?: string | null, transfers?: Record<string, string>): boolean {
-  if (date < habit.startDate) return false;
-  if (pausedUntil && date <= pausedUntil) return false;
-  if (transfers && Object.values(transfers).includes(date)) return true;
-  const d = parseDate(date);
-  return habit.days.includes(d.getDay()) && transfers?.[date] == null;
+  return scheduledOn(habit, date, pausedUntil, transfers);
 }
 
 export function statusForValue(habit: Habit, value: number): DayEntry['status'] {
@@ -113,6 +113,7 @@ function migrateEntry(date: string, input: unknown, habitId: string, planVersion
     note: raw.note,
     transferredTo: raw.transferredTo,
     linkedFrom: raw.linkedFrom,
+    planned: raw.planned !== false,
     updatedAt: raw.updatedAt ?? nowIso(),
   };
 }
@@ -147,6 +148,8 @@ function migrateState(input: Partial<AppState>): AppState {
     version: Math.max(1, Number(rawHabit.version) || 1),
   };
   habit.targetMin = Math.min(habit.targetMin, habit.targetGoal);
+  habit.planHistory = Array.isArray(rawHabit.planHistory) && rawHabit.planHistory.length ? rawHabit.planHistory : [snapshot(habit, habit.startDate)];
+  habit.pauseRanges = Array.isArray(rawHabit.pauseRanges) ? rawHabit.pauseRanges : rawInput.pausedUntil && validLocalDate(rawInput.pausedUntil) ? [{ from: todayStr(), to: rawInput.pausedUntil }] : [];
   const onboarding = hasOnboarding ? {
     ...defaultOnboarding(),
     ...rawOnboarding,
@@ -172,10 +175,12 @@ function migrateState(input: Partial<AppState>): AppState {
     onboarded: Boolean(rawInput.onboarded),
     onboarding,
     entries,
+    entryRevisions: Object.fromEntries(Object.entries(asRecord(rawInput.entryRevisions)).filter((entry): entry is [string, DayEntry[]] => Array.isArray(entry[1]))),
+    finance: migrateFinance(rawInput.finance),
     reflections,
     transfers,
     pro: true,
-    energy: Math.min(3, Math.max(0, Number(rawInput.energy) || base.energy)),
+    energy: Math.min(3, Math.max(0, typeof rawInput.energy === 'number' && Number.isFinite(rawInput.energy) ? rawInput.energy : base.energy)),
     settings: { ...defaultSettings(), ...asRecord(rawInput.settings) },
     lastResultMessage: typeof rawInput.lastResultMessage === 'string' ? rawInput.lastResultMessage : null,
     dismissedHelpAt: typeof rawInput.dismissedHelpAt === 'string' ? rawInput.dismissedHelpAt : null,
@@ -200,6 +205,8 @@ function defaultState(): AppState {
     streak: 0,
     energy: 1,
     entries: {},
+    entryRevisions: {},
+    finance: emptyFinance(),
     reflections: {},
     transfers: {},
     pausedUntil: null,
@@ -229,6 +236,7 @@ type Action =
   | { type: 'READ_LETTER' }
   | { type: 'PAUSE'; until: string | null }
   | { type: 'DISMISS_HELP' }
+  | { type: 'FINANCE'; command: FinanceCommand }
   | { type: 'RESET' };
 
 export function cycleDay(habit: Habit, date = todayStr()): number {
@@ -253,11 +261,12 @@ export function planStats(habit: Habit, entries: Record<string, DayEntry>, from:
     const scheduled = isScheduled(habit, d, pausedUntil, transfers);
     if (!scheduled) continue;
     planned++;
-    if (d <= today) elapsedPlanned++;
     const e = entries[d];
-    if (e?.check === 'P' || e?.status === 'attempt') attempts++;
-    if (e?.check === 'S') skipped++;
-    if (!e && d <= today) unknown++;
+    if (d > today || (!e && d === today)) continue;
+    elapsedPlanned++;
+    if (e?.check === 'P') attempts++;
+    else if (e?.check === 'S') skipped++;
+    else if (!e) unknown++;
     if (e?.done) done++;
     if (e?.check === 'M') min++;
     if (e?.check === 'F') full++;
@@ -296,7 +305,7 @@ export function missedScheduledCount(habit: Habit, entries: Record<string, DayEn
 }
 
 export function activeDays(entries: Record<string, DayEntry>, habitId: string): number {
-  return new Set(entriesForHabit(entries, habitId).filter(e => e.done).map(e => e.date)).size;
+  return new Set(entriesForHabit(entries, habitId).filter(e => e.done && e.planned !== false).map(e => e.date)).size;
 }
 
 export function stageFromPlan(habit: Habit, entries: Record<string, DayEntry>, date = todayStr(), pausedUntil?: string | null, transfers?: Record<string, string>): number {
@@ -319,10 +328,20 @@ function resultMessage(habit: Habit, entries: Record<string, DayEntry>, date: st
 }
 
 function upsertEntry(state: AppState, habit: Habit, action: { date: string; check: CheckStatus; value: number; note?: string; occurredAt?: string }): AppState {
+  if (!validLocalDate(action.date) || action.date > todayStr() || !Number.isFinite(action.value) || action.value < 0) return state;
+  habit = planAt(habit, action.date);
   const status = action.check === 'F' ? 'full' : action.check === 'M' ? 'minimum' : 'attempt';
-  const reward = entryReward(action.check);
+  const planned = isScheduled(habit, action.date, state.pausedUntil, state.transfers);
+  const reward = planned ? entryReward(action.check) : { xp: 0, coins: 0 };
   const prev = state.entries[action.date];
-  const sourceDate = Object.entries(state.transfers).find(([, to]) => to === action.date)?.[0];
+  let rootDate = action.date;
+  const visited = new Set<string>();
+  for (let source = Object.entries(state.transfers).find(([, to]) => to === rootDate)?.[0]; source && !visited.has(source); source = Object.entries(state.transfers).find(([, to]) => to === rootDate)?.[0]) {
+    visited.add(source);
+    rootDate = source;
+  }
+  const sourceDate = rootDate === action.date ? undefined : rootDate;
+  const energyAlreadyGranted = prev?.done || (state.entryRevisions[action.date] ?? []).some(e => e.done && e.planned !== false);
   const entry: DayEntry = {
     date: action.date,
     habitId: habit.id,
@@ -335,39 +354,51 @@ function upsertEntry(state: AppState, habit: Habit, action: { date: string; chec
     full: action.check === 'F',
     xpAwarded: reward.xp,
     coinsAwarded: reward.coins,
-    occurredAt: action.occurredAt ?? nowIso(),
+    occurredAt: action.occurredAt,
     recordedAt: nowIso(),
     note: action.note,
     linkedFrom: sourceDate,
+    planned,
     updatedAt: nowIso(),
   };
   const entries = { ...state.entries, [action.date]: entry };
   return {
     ...state,
     entries,
+    entryRevisions: prev ? { ...state.entryRevisions, [action.date]: [...(state.entryRevisions[action.date] ?? []), prev] } : state.entryRevisions,
     xp: Math.max(0, state.xp - (prev?.xpAwarded ?? 0) + reward.xp),
     coins: Math.max(0, state.coins - (prev?.coinsAwarded ?? 0) + reward.coins),
     streak: computeStreak(habit, entries, todayStr(), state.pausedUntil, state.transfers),
-    energy: Math.min(3, state.energy + (entry.done && state.energy < 3 ? 1 : 0)),
+    energy: Math.min(3, state.energy + (planned && entry.done && !energyAlreadyGranted && state.energy < 3 ? 1 : 0)),
     characterState: entry.done ? 'celebrate' : 'wait',
     lastResultMessage: resultMessage(habit, entries, action.date, entry),
   };
 }
 
-function reducer(state: AppState, action: Action): AppState {
+function snapshot(habit: Habit, effectiveFrom: string): PlanSnapshot {
+  const { version, targetMin, targetGoal, days, unit, unitKind, noQuantity, reminderTime, reminderOn, anchorEvent } = habit;
+  return { version, targetMin, targetGoal, days: [...days], unit, unitKind, noQuantity, reminderTime, reminderOn, anchorEvent, effectiveFrom };
+}
+
+export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
-    case 'COMPLETE_ONBOARDING':
-      return { ...state, onboarded: true, onboarding: action.payload, characterState: action.payload.heroEnabled ? 'wait' : 'sleep', lastResultMessage: null };
+    case 'COMPLETE_ONBOARDING': {
+      const habit = action.payload.habit;
+      return { ...state, onboarded: true, onboarding: { ...action.payload, habit: { ...habit, planHistory: [snapshot(habit, habit.startDate)], pauseRanges: [] } }, characterState: action.payload.heroEnabled ? 'wait' : 'sleep', lastResultMessage: null };
+    }
     case 'LOG_ENTRY': {
       const habit = state.onboarding?.habit;
       if (!habit) return state;
-      return upsertEntry(state, habit, { date: action.date, value: Math.max(0, action.value), check: checkForStatus(statusForValue(habit, Math.max(0, action.value))), note: action.note });
+      const plan = planAt(habit, action.date);
+      return upsertEntry(state, habit, { date: action.date, value: Math.max(0, action.value), check: action.value === 0 ? 'S' : checkForStatus(statusForValue(plan, action.value)), note: action.note });
     }
     case 'LOG_CHECK': {
       const habit = state.onboarding?.habit;
       if (!habit) return state;
-      const value = Math.max(0, action.value ?? (action.check === 'F' ? habit.targetGoal : action.check === 'M' ? habit.targetMin : 0));
-      return upsertEntry(state, habit, { date: action.date, value, check: action.check, note: action.note, occurredAt: action.occurredAt });
+      const plan = planAt(habit, action.date);
+      const value = action.check === 'S' ? 0 : Math.max(0, action.value ?? (action.check === 'F' ? plan.targetGoal : action.check === 'M' ? plan.targetMin : 0));
+      const check = plan.noQuantity ? action.check : value === 0 ? 'S' : checkForStatus(statusForValue(plan, value));
+      return upsertEntry(state, habit, { date: action.date, value, check, note: action.note, occurredAt: action.occurredAt });
     }
     case 'CLEAR_ENTRY': {
       const habit = state.onboarding?.habit;
@@ -378,6 +409,7 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         entries,
+        entryRevisions: { ...state.entryRevisions, [action.date]: [...(state.entryRevisions[action.date] ?? []), prev] },
         xp: Math.max(0, state.xp - (prev.xpAwarded ?? 0)),
         coins: Math.max(0, state.coins - (prev.coinsAwarded ?? 0)),
         streak: computeStreak(habit, entries, todayStr(), state.pausedUntil, state.transfers),
@@ -385,7 +417,7 @@ function reducer(state: AppState, action: Action): AppState {
       };
     }
     case 'TRANSFER': {
-      if (!state.onboarding?.habit || state.entries[action.from] || !/^\d{4}-\d{2}-\d{2}$/.test(action.to) || !isScheduled(state.onboarding.habit, action.from, state.pausedUntil, state.transfers) || action.to <= action.from) return state;
+      if (!state.onboarding?.habit || state.entries[action.from] || !validLocalDate(action.to) || action.from < todayStr() || state.entries[action.to] || Object.values(state.transfers).includes(action.to) || isScheduled(state.onboarding.habit, action.to, state.pausedUntil, state.transfers) || !isScheduled(state.onboarding.habit, action.from, state.pausedUntil, state.transfers) || action.to <= action.from) return state;
       const entries = { ...state.entries };
       if (entries[action.from]) {
         entries[action.from] = { ...entries[action.from], transferredTo: action.to, updatedAt: nowIso() };
@@ -404,7 +436,9 @@ function reducer(state: AppState, action: Action): AppState {
       const ob = state.onboarding;
       if (!ob) return state;
       const habit = { ...ob.habit, ...action.patch, version: ob.habit.version + 1 };
-      return { ...state, onboarding: { ...ob, habit }, lastResultMessage: 'План обновлён. История и прежние отметки сохранены.' };
+      if (!habit.name.trim() || !habit.days.length || habit.days.some(d => !Number.isInteger(d) || d < 0 || d > 6) || !Number.isFinite(habit.targetMin) || !Number.isFinite(habit.targetGoal) || habit.targetMin <= 0 || habit.targetGoal < habit.targetMin) return state;
+      habit.planHistory = [...(ob.habit.planHistory ?? [snapshot(ob.habit, ob.habit.startDate)]), snapshot(habit, addDays(todayStr(), 1))];
+      return { ...state, onboarding: { ...ob, habit }, lastResultMessage: 'Новый план действует с завтрашнего дня. История и сегодняшний план сохранены.' };
     }
     case 'SET_SETTING':
       return { ...state, settings: { ...state.settings, [action.key]: action.value } };
@@ -420,8 +454,16 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, pro: action.pro };
     case 'READ_LETTER':
       return { ...state, founderLetterRead: true };
-    case 'PAUSE':
-      return { ...state, pausedUntil: action.until };
+    case 'PAUSE': {
+      const ob = state.onboarding;
+      if (!ob || (action.until && (!validLocalDate(action.until) || action.until < todayStr()))) return state;
+      const today = todayStr();
+      const pauseRanges = (ob.habit.pauseRanges ?? []).map(p => p.from <= today && p.to >= today ? { ...p, to: addDays(today, -1) } : p).filter(p => p.to >= p.from);
+      if (action.until) pauseRanges.push({ from: state.entries[today] ? addDays(today, 1) : today, to: action.until });
+      return { ...state, pausedUntil: action.until, onboarding: { ...ob, habit: { ...ob.habit, pauseRanges } } };
+    }
+    case 'FINANCE':
+      return { ...state, finance: reduceFinance(state.finance, action.command) };
     case 'DISMISS_HELP':
       return { ...state, dismissedHelpAt: todayStr() };
     case 'RESET':
@@ -448,9 +490,15 @@ const Ctx = createContext<StoreCtx | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
+  const [storageError, setStorageError] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
+    }
   }, [state]);
 
   const today = todayStr();
@@ -465,7 +513,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const misses = habit ? missedScheduledCount(habit, state.entries, state.pausedUntil, state.transfers) : 0;
 
   const value = useMemo<StoreCtx>(() => ({ state, dispatch, today, todayEntry, stage, dayNumber, isPaused, habitActiveToday, weekStats, misses }), [state, today, todayEntry, stage, dayNumber, isPaused, habitActiveToday, weekStats, misses]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={value}>{storageError && <div role="alert" className="mx-auto max-w-[480px] bg-red-50 p-4 text-red-900"><p>Не удалось сохранить изменения на устройстве. Не закрывай приложение: сначала экспортируй данные.</p><button className="mt-2 min-h-11 rounded-xl border border-red-800 px-3 py-2 font-semibold" onClick={() => downloadJson('mewego-recovery.json', { formatVersion: 3, state })}>Экспортировать для сохранения</button></div>}{children}</Ctx.Provider>;
 }
 
 export function useStore(): StoreCtx {
