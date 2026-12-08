@@ -161,14 +161,16 @@ test('plan versions preserve original schedule and thresholds', () => {
 
 test('pause excludes only its range and does not rewrite previous obligations', () => {
   const h = { ...habit, pauseRanges: [{ from: '2026-11-10', to: '2026-11-15' }] };
-  assert.equal(scheduledOn(h, '2026-11-09', '2026-11-15'), true);
-  assert.equal(scheduledOn(h, '2026-11-12', '2026-11-15'), false);
-  assert.equal(scheduledOn(h, '2026-11-16', '2026-11-15'), true);
+  assert.equal(scheduledOn(h, '2026-11-09'), true);
+  assert.equal(scheduledOn(h, '2026-11-12'), false);
+  assert.equal(scheduledOn(h, '2026-11-16'), true);
+  assert.equal(scheduledOn(h, '2026-11-09', { from: '2026-11-01', to: '2026-11-15' }), false);
+  assert.equal(scheduledOn(h, '2026-11-09', { from: '2026-11-10', to: '2026-11-15' }), true);
 });
 
 test('transferred source is excluded, target is counted once', () => {
   const h = { ...habit, days: [1] };
-  const transfers = { '2026-11-02': '2026-11-03' };
+  const transfers = { 'h:2026-11-02': '2026-11-03' };
   assert.equal(scheduledOn(h, '2026-11-02', null, transfers), false);
   assert.equal(scheduledOn(h, '2026-11-03', null, transfers), true);
 });

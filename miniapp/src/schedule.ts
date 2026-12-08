@@ -9,11 +9,13 @@ export function planAt(habit: Habit, date: string): Habit {
   return plan ? { ...habit, ...plan } : habit;
 }
 
-export function scheduledOn(habit: Habit, date: string, pausedUntil?: string | null, transfers?: Record<string, string>): boolean {
+export function scheduledOn(habit: Habit, date: string, globalPause?: PauseRange | null, transfers?: Record<string, string>): boolean {
   if (date < habit.startDate) return false;
-  if (habit.pauseRanges ? habit.pauseRanges.some(p => p.from <= date && date <= p.to) : pausedUntil && date <= pausedUntil) return false;
-  if (transfers?.[date]) return false;
-  if (transfers && Object.values(transfers).includes(date)) return true;
+  if (habit.pauseRanges?.some(p => p.from <= date && date <= p.to)) return false;
+  if (globalPause && globalPause.from <= date && date <= globalPause.to) return false;
+  const key = `${habit.id}:${date}`;
+  if (transfers?.[key]) return false;
+  if (transfers && Object.keys(transfers).some(k => k.startsWith(`${habit.id}:`) && transfers[k] === date)) return true;
   const [y, m, d] = date.split('-').map(Number);
   return planAt(habit, date).days.includes(new Date(y, m - 1, d).getDay());
 }

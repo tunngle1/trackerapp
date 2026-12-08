@@ -54,7 +54,7 @@ export class Repository {
   }
   async commit(previous: Snapshot, next: AppState, operationId: string, requestHash: string, importedChecksum?: string): Promise<Snapshot> {
     const before = creditedDates(previous.state), after = creditedDates(next);
-    const changes = [...new Set([...before, ...after])].filter(date => before.has(date) !== after.has(date)).map(date => ({ id: randomUUID(), date, xp: after.has(date) ? 10 : -10, coins: after.has(date) ? 1 : -1 }));
+    const changes = [...new Set([...before, ...after])].filter(key => before.has(key) !== after.has(key)).map(key => { const sep = key.indexOf(':'); return { id: randomUUID(), habit: key.slice(0, sep), date: key.slice(sep + 1), xp: after.has(key) ? 10 : -10, coins: after.has(key) ? 1 : -1 }; });
     const [row] = await this.db.query(`WITH changed AS (
       UPDATE mewego_states SET payload=$1::jsonb,revision=revision+1,updated_at=now()
       WHERE account_id=$2 AND revision=$3
@@ -65,9 +65,9 @@ export class Repository {
       INSERT INTO mewego_operation_receipts(account_id,operation_id,request_hash,revision)
       SELECT account_id,$4,$5,revision FROM changed RETURNING revision
     ), ledger AS (
-      INSERT INTO mewego_game_ledger(id,account_id,operation_id,local_date,delta_xp,delta_coins)
-      SELECT item.id,c.account_id,$4,item.date,item.xp,item.coins FROM changed c
-      CROSS JOIN jsonb_to_recordset($6::jsonb) AS item(id uuid,date date,xp integer,coins integer)
+      INSERT INTO mewego_game_ledger(id,account_id,operation_id,habit_id,local_date,delta_xp,delta_coins)
+      SELECT item.id,c.account_id,$4,item.habit,item.date,item.xp,item.coins FROM changed c
+      CROSS JOIN jsonb_to_recordset($6::jsonb) AS item(id uuid,habit text,date date,xp integer,coins integer)
     ), imported AS (
       INSERT INTO mewego_imports(account_id,operation_id,source_checksum)
       SELECT account_id,$4,$7 FROM changed WHERE $7::text IS NOT NULL
@@ -79,7 +79,7 @@ export class Repository {
   }
   async signOut(token: string) { await this.db.query('DELETE FROM mewego_sessions WHERE token_hash=$1', [tokenHash(token)]); }
   async removeAccount(id: string) { await this.db.query('DELETE FROM mewego_accounts WHERE id=$1', [id]); }
-  async ledger(id: string) { return this.db.query('SELECT local_date,delta_xp,delta_coins,created_at FROM mewego_game_ledger WHERE account_id=$1 ORDER BY created_at', [id]); }
+  async ledger(id: string) { return this.db.query('SELECT habit_id,local_date,delta_xp,delta_coins,created_at FROM mewego_game_ledger WHERE account_id=$1 ORDER BY created_at', [id]); }
   async importAllowed(id: string) {
     const current = await this.load(id);
     const imports = await this.db.query('SELECT account_id FROM mewego_imports WHERE account_id=$1', [id]);

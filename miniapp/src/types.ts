@@ -13,6 +13,8 @@ export interface Habit {
   id: string;
   name: string;
   sphere: Sphere;
+  /** Архивная привычка скрыта из списка дня; её история сохраняется. */
+  archived?: boolean;
   /** Обычная планка. Для качественной привычки без числа равна 1. */
   targetGoal: number;
   /** Минимальная зачитываемая планка. Для качественной привычки равна 1. */
@@ -43,7 +45,6 @@ export interface OnboardingData {
   heroName: string;
   heroEnabled: boolean;
   trackName: string;
-  habit: Habit;
 }
 
 export interface DayEntry {
@@ -87,17 +88,25 @@ export interface UserSettings {
 export interface AppState {
   onboarded: boolean;
   onboarding: OnboardingData | null;
+  /** Все привычки пользователя, включая архивные. */
+  habits: Habit[];
+  /** Привычка, выбранная в интерфейсе. */
+  activeHabitId: string | null;
   characterState: CharacterState;
   xp: number;
   coins: number;
   streak: number;
-  energy: number; // 0..100 энергия дня
-  entries: Record<string, DayEntry>;
-  entryRevisions: Record<string, DayEntry[]>;
+  energy: number; // 0..3 энергия дня
+  /** habitId → локальная дата → актуальная отметка. */
+  entries: Record<string, Record<string, DayEntry>>;
+  /** habitId → локальная дата → предыдущие версии отметок. */
+  entryRevisions: Record<string, Record<string, DayEntry[]>>;
   finance: FinanceState;
   reflections: Record<string, ReflectionEntry>;
+  /** "habitId:YYYY-MM-DD" → дата, на которую перенесено обязательство. */
   transfers: Record<string, string>;
-  pausedUntil: string | null;
+  /** Общая пауза трекера как диапазон дат; не переписывает прошлые обязательства. */
+  pausedUntil: PauseRange | null;
   pro: boolean;
   founderLetterRead: boolean;
   lastResultMessage: string | null;

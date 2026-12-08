@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { defaultState, migrateState, reducer, isScheduled, statusForValue, checkForStatus, todayStr, type Action } from '../src/store';
+import { defaultState, migrateState, reducer, isScheduled, statusForValue, checkForStatus, todayStr, primaryHabit, type Action } from '../src/store';
 import { validLocalDate, planAt } from '../src/schedule';
 import { validZone } from '../src/onboarding';
 import { validateFinance } from '../src/finance';
@@ -99,15 +99,19 @@ export function applyAction(state: AppState, input: unknown): AppState {
       if (ob.character !== 'cat' && ob.character !== 'robot') fail('Некорректный герой.');
       break;
     }
+    case 'ADD_HABIT': validateHabit(a.habit); break;
+    case 'ARCHIVE_HABIT': text(a.habitId, 100, false); if (a.archived !== undefined) bool(a.archived); break;
+    case 'SELECT_HABIT': text(a.habitId, 100, false); break;
     case 'LOG_ENTRY': case 'LOG_CHECK':
+      if (a.habitId !== undefined) text(a.habitId, 100, false);
       validDate(a.date); if (a.value !== undefined) finite(a.value, 0, 1e12);
       if (a.type === 'LOG_ENTRY' && a.value === undefined) fail('Нужен фактический объём.');
       if (a.type === 'LOG_CHECK' && !['F', 'M', 'P', 'S'].includes(String(a.check))) fail('Неизвестный статус отметки.');
       optionalText(a.note, 4000);
       if (a.occurredAt !== undefined && (typeof a.occurredAt !== 'string' || !Number.isFinite(Date.parse(a.occurredAt)) || Date.parse(a.occurredAt) > Date.now())) fail('Некорректное фактическое время.');
       break;
-    case 'CLEAR_ENTRY': validDate(a.date); break;
-    case 'TRANSFER': validDate(a.from); validDate(a.to); break;
+    case 'CLEAR_ENTRY': if (a.habitId !== undefined) text(a.habitId, 100, false); validDate(a.date); break;
+    case 'TRANSFER': if (a.habitId !== undefined) text(a.habitId, 100, false); validDate(a.from); validDate(a.to); break;
     case 'SAVE_REFLECTION': {
       validDate(a.date); const p = record(a.patch);
       if (Object.keys(p).some(k => !['gratitude', 'contribution', 'note', 'barrier'].includes(k))) fail('Неизвестное поле заметки.');
@@ -118,16 +122,17 @@ export function applyAction(state: AppState, input: unknown): AppState {
     case 'RECORD_BARRIER':
       validDate(a.date); if (!['time', 'forget', 'start', 'conflict', 'energy', 'other'].includes(String(a.barrier))) fail('Неизвестное препятствие.'); break;
     case 'UPDATE_HABIT': {
-      if (!state.onboarding) fail('Сначала создай привычку.');
+      const habit = typeof a.habitId === 'string' ? state.habits.find(h => h.id === a.habitId) : primaryHabit(state);
+      if (!habit) fail('Привычка не найдена.');
       const patch = record(a.patch);
       const allowed = ['name', 'sphere', 'targetMin', 'targetGoal', 'unit', 'unitKind', 'noQuantity', 'days', 'reminderOn', 'reminderTime', 'anchorEvent', 'timezone', 'minimumText', 'goalText'];
       if (Object.keys(patch).some(key => !allowed.includes(key))) fail('Это поле плана нельзя изменять напрямую.');
-      validateHabit({ ...state.onboarding!.habit, ...patch }); break;
+      validateHabit({ ...habit, ...patch }); break;
     }
     case 'SET_SETTING':
       if (!['characterReplies', 'animations', 'telegramMessages', 'reflections', 'analytics'].includes(String(a.key))) fail('Неизвестная настройка.');
       bool(a.value); break;
-    case 'PAUSE': if (a.until !== null) validDate(a.until); break;
+    case 'PAUSE': if (a.habitId !== undefined) text(a.habitId, 100, false); if (a.until !== null) validDate(a.until); break;
     case 'FINANCE': financeWire(a.command, state); break;
     case 'READ_LETTER': case 'DISMISS_HELP': case 'RESET': break;
     default: fail('Операция не разрешена сервером.');
@@ -137,7 +142,9 @@ export function applyAction(state: AppState, input: unknown): AppState {
   return next;
 }
 export function creditedDates(state: AppState): Set<string> {
-  return new Set(Object.values(state.entries).filter(e => e.done && e.planned !== false).map(e => e.date));
+  const keys = new Set<string>();
+  for (const [habitId, map] of Object.entries(state.entries)) for (const e of Object.values(map)) if (e.done && e.planned !== false) keys.add(`${habitId}:${e.date}`);
+  return keys;
 }
 export function importState(input: unknown): AppState {
   const raw = record(input);
@@ -147,20 +154,23 @@ export function importState(input: unknown): AppState {
   const base = defaultState();
   state = Object.fromEntries(Object.keys(base).map(key => [key, state[key as keyof AppState]])) as unknown as AppState;
   if (state.onboarded && !state.onboarding) fail('В истории нет плана привычки.');
-  if (state.onboarding) validateHabit(state.onboarding.habit);
-  if (Object.keys(state.entries).length > 20000 || state.finance.transactions.length > 20000) fail('Для этой истории нужен пакетный импорт.');
-  const habit = state.onboarding?.habit;
-  if (!habit && Object.keys(state.entries).length) return fail('В истории нет привычки для сохранённых отметок.');
-  for (const [date, entry] of Object.entries(state.entries)) {
-    if (!habit) return fail('В истории нет привычки.');
-    validDate(date); if (date > todayStr() || entry.habitId !== habit.id) fail('В истории есть недопустимая дата или неизвестная привычка.');
-    finite(entry.value, 0, 1e12); optionalText(entry.note, 4000);
-    const plan = planAt(habit, date);
-    entry.check = plan.noQuantity ? entry.check : entry.value === 0 ? 'S' : checkForStatus(statusForValue(plan, entry.value));
-    entry.done = entry.check === 'F' || entry.check === 'M'; entry.full = entry.check === 'F';
-    entry.planned = isScheduled(habit, date, state.pausedUntil, state.transfers);
-    entry.xpAwarded = entry.done && entry.planned ? 10 : 0;
-    entry.coinsAwarded = entry.done && entry.planned ? 1 : 0;
+  if (state.onboarded && !state.habits.length) fail('В истории нет привычки.');
+  for (const habit of state.habits) validateHabit(habit);
+  const entryCount = Object.values(state.entries).reduce((n, map) => n + Object.keys(map).length, 0);
+  if (entryCount > 20000 || state.finance.transactions.length > 20000) fail('Для этой истории нужен пакетный импорт.');
+  for (const [habitId, map] of Object.entries(state.entries)) {
+    const habit = state.habits.find(h => h.id === habitId);
+    if (!habit) { if (Object.keys(map).length) return fail('В истории есть отметки неизвестной привычки.'); continue; }
+    for (const [date, entry] of Object.entries(map)) {
+      validDate(date); if (date > todayStr() || entry.habitId !== habit.id) fail('В истории есть недопустимая дата или неизвестная привычка.');
+      finite(entry.value, 0, 1e12); optionalText(entry.note, 4000);
+      const plan = planAt(habit, date);
+      entry.check = plan.noQuantity ? entry.check : entry.value === 0 ? 'S' : checkForStatus(statusForValue(plan, entry.value));
+      entry.done = entry.check === 'F' || entry.check === 'M'; entry.full = entry.check === 'F';
+      entry.planned = isScheduled(habit, date, state.pausedUntil, state.transfers);
+      entry.xpAwarded = entry.done && entry.planned ? 10 : 0;
+      entry.coinsAwarded = entry.done && entry.planned ? 1 : 0;
+    }
   }
   try {
     for (const g of state.finance.goals) financeWire({ type: 'goal', goal: g }, state);

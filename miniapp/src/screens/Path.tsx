@@ -11,9 +11,9 @@ const STAGES = [
 ];
 
 export default function Path() {
-  const { state, stage, dayNumber } = useStore();
-  const habit = state.onboarding!.habit;
+  const { state, stage, dayNumber, habit } = useStore();
   const kind = state.onboarding!.character;
+  if (!habit) return null;
   const days = activeDays(state.entries, habit.id);
   const nextStage = STAGES.find(s => s.stage > stage);
   const nextProgress = nextStage ? Math.min(100, Math.round((days / nextStage.active) * 100)) : 100;

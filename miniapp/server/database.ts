@@ -15,7 +15,7 @@ export function neonDatabase(url: string): Database {
   };
 }
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const schema: string[] = [
   `CREATE TABLE IF NOT EXISTS mewego_schema_versions (version integer PRIMARY KEY, installed_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS mewego_accounts (
@@ -42,9 +42,12 @@ export const schema: string[] = [
   )`,
   `CREATE TABLE IF NOT EXISTS mewego_game_ledger (
     id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES mewego_accounts(id) ON DELETE CASCADE,
-    operation_id uuid NOT NULL, local_date date NOT NULL, delta_xp integer NOT NULL, delta_coins integer NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(account_id, operation_id, local_date)
+    operation_id uuid NOT NULL, habit_id text, local_date date NOT NULL, delta_xp integer NOT NULL, delta_coins integer NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
   )`,
+  `ALTER TABLE mewego_game_ledger ADD COLUMN IF NOT EXISTS habit_id text`,
+  `ALTER TABLE mewego_game_ledger DROP CONSTRAINT IF EXISTS mewego_game_ledger_account_id_operation_id_local_date_key`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS mewego_game_ledger_op_habit_date_key ON mewego_game_ledger(account_id, operation_id, habit_id, local_date)`,
   `CREATE TABLE IF NOT EXISTS mewego_imports (
     account_id uuid PRIMARY KEY REFERENCES mewego_accounts(id) ON DELETE CASCADE,
     operation_id uuid NOT NULL, source_checksum text NOT NULL, imported_at timestamptz NOT NULL DEFAULT now()
@@ -54,6 +57,7 @@ export const schema: string[] = [
     PRIMARY KEY (bucket, window_start)
   )`,
   `INSERT INTO mewego_schema_versions(version) VALUES (1) ON CONFLICT DO NOTHING`,
+  `INSERT INTO mewego_schema_versions(version) VALUES (2) ON CONFLICT DO NOTHING`,
 ];
 
 export async function migrateDatabase(db: Database) {

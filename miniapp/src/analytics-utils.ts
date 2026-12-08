@@ -1,5 +1,5 @@
 import type { Habit } from './types';
-import { scheduledOn } from './schedule';
+import { scheduledOn, type PauseRange } from './schedule';
 
 export function todayStr(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -12,6 +12,6 @@ export function addDaysLocal(date: string, days: number): string {
   return todayStr(value);
 }
 
-export function countScheduled(habit: Habit, date: string, pausedUntil?: string | null, transfers?: Record<string, string>): boolean {
-  return scheduledOn(habit, date, pausedUntil, transfers);
+export function countScheduled(habit: Habit, date: string, globalPause?: PauseRange | null, transfers?: Record<string, string>): boolean {
+  return scheduledOn(habit, date, globalPause, transfers);
 }

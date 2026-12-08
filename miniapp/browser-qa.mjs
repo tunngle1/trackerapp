@@ -32,17 +32,19 @@ export default async function run(page, ui) {
   await page.getByRole('button', { name: 'Сохранить мой план', exact: true }).click();
   await page.getByRole('button', { name: 'Ещё', exact: true }).waitFor();
   const onboarded = await page.evaluate(() => JSON.parse(localStorage.getItem('mewego-state-v1')));
-  assert.equal(onboarded.onboarding.habit.minimumText, 'Открыть учебник и прочитать абзац');
-  assert.equal(onboarded.onboarding.habit.timezone, 'Europe/Moscow');
+  assert.equal(onboarded.habits.length, 1);
+  assert.equal(onboarded.activeHabitId, onboarded.habits[0].id);
+  assert.equal(onboarded.habits[0].minimumText, 'Открыть учебник и прочитать абзац');
+  assert.equal(onboarded.habits[0].timezone, 'Europe/Moscow');
   assert.equal(await page.evaluate(() => localStorage.getItem('mewego-onboarding-draft-v3')), null);
   for (const [label, check] of [['M · минимум', 'M'], ['F · полностью', 'F'], ['P · действие ниже минимума', 'P']]) {
     await page.getByRole('button', { name: label, exact: true }).click();
-    await page.waitForFunction(expected => Object.values(JSON.parse(localStorage.getItem('mewego-state-v1')).entries).some(e => e.check === expected), check);
+    await page.waitForFunction(expected => Object.values(JSON.parse(localStorage.getItem('mewego-state-v1')).entries).flatMap(m => Object.values(m)).some(e => e.check === expected), check);
   }
-  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('mewego-state-v1')); s.onboarding.habit.noQuantity = false; s.onboarding.habit.targetMin = 0.5; s.onboarding.habit.targetGoal = 1.5; localStorage.setItem('mewego-state-v1', JSON.stringify(s)); });
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('mewego-state-v1')); s.habits[0].noQuantity = false; s.habits[0].targetMin = 0.5; s.habits[0].targetGoal = 1.5; localStorage.setItem('mewego-state-v1', JSON.stringify(s)); });
   await page.reload();
   await page.getByRole('button', { name: 'Ещё', exact: true }).waitFor();
-  const migratedDecimal = await page.evaluate(() => JSON.parse(localStorage.getItem('mewego-state-v1')).onboarding.habit.targetMin);
+  const migratedDecimal = await page.evaluate(() => JSON.parse(localStorage.getItem('mewego-state-v1')).habits[0].targetMin);
   assert.equal(migratedDecimal, 0.5);
   await page.evaluate(() => localStorage.setItem('mewego-state-v1', '{broken'));
   await page.reload();
@@ -65,26 +67,27 @@ export default async function run(page, ui) {
     let state = JSON.parse(localStorage.getItem('mewego-state-v1'));
     const today = todayStr();
     const { intervalStats } = await import('/src/analytics.ts');
+    const habit = state.habits[0], hid = habit.id;
     const fixtureChecks = ['F', 'F', 'F', 'F', 'F', 'M', 'M', 'P', 'S'];
     const fixtureEntries = Object.fromEntries(fixtureChecks.map((check, i) => [`2026-11-${String(i + 1).padStart(2, '0')}`, { check }]));
-    const interval = intervalStats(state.onboarding.habit, { ...state, entries: fixtureEntries }, '2026-11-01', '2026-11-10');
+    const interval = intervalStats(habit, { ...state, entries: { [hid]: fixtureEntries } }, '2026-11-01', '2026-11-10');
     const checks = [3, 5, 12, 20, 30, 0].map(value => {
       state = reducer(state, { type: 'LOG_ENTRY', date: today, value });
-      return state.entries[today].check;
+      return state.entries[hid][today].check;
     });
-    const zeroStats = planStats(state.onboarding.habit, state.entries, today, today, state.pausedUntil, state.transfers);
-    const oldHistory = state.entryRevisions[today].length;
+    const zeroStats = planStats(habit, state.entries[hid] ?? {}, today, today, state.pausedUntil, state.transfers);
+    const oldHistory = state.entryRevisions[hid][today].length;
     const energy = state.energy;
     state = reducer(state, { type: 'LOG_ENTRY', date: today, value: 20 });
     state = reducer(state, { type: 'LOG_ENTRY', date: today, value: 20 });
     const repeatedEnergy = state.energy;
-    const oldPlanVersion = state.entries[today].planVersion;
+    const oldPlanVersion = state.entries[hid][today].planVersion;
     state = reducer(state, { type: 'UPDATE_HABIT', patch: { targetGoal: 50, days: [1] } });
     state = reducer(state, { type: 'LOG_ENTRY', date: today, value: 20 });
-    const todayCheck = state.entries[today].check;
-    const todayPlanVersion = state.entries[today].planVersion;
+    const todayCheck = state.entries[hid][today].check;
+    const todayPlanVersion = state.entries[hid][today].planVersion;
     state = reducer(state, { type: 'PAUSE', until: today });
-    const pastScheduled = planStats(state.onboarding.habit, {}, '2026-11-01', '2026-11-07', state.pausedUntil, state.transfers).planned;
+    const pastScheduled = planStats(state.habits[0], {}, '2026-11-01', '2026-11-07', state.pausedUntil, state.transfers).planned;
     return { checks, zeroStats, interval, oldHistory, energy, repeatedEnergy, oldPlanVersion, todayCheck, todayPlanVersion, pastScheduled, migratedPro: state.pro };
   });
   assert.deepEqual(reducerResults.checks, ['P', 'M', 'M', 'F', 'F', 'S']);
@@ -209,6 +212,20 @@ export default async function run(page, ui) {
   await page.getByLabel('Фактический объём', { exact: true }).fill('12');
   await page.getByRole('button', { name: 'Сохранить исправление', exact: true }).click();
   assert((await page.locator('body').innerText()).includes('Сохранено: M'));
+
+  await page.getByRole('button', { name: 'Ещё', exact: true }).click();
+  await page.getByRole('button', { name: 'Добавить привычку', exact: true }).click();
+  await page.getByLabel('Название', { exact: true }).fill('Утренняя зарядка');
+  await page.getByLabel('Минимум', { exact: true }).fill('1');
+  await page.getByLabel('Цель', { exact: true }).fill('5');
+  await page.getByRole('button', { name: 'Сохранить привычку', exact: true }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('mewego-state-v1')).habits.length === 2);
+  const twoHabits = await page.evaluate(() => JSON.parse(localStorage.getItem('mewego-state-v1')));
+  assert.equal(twoHabits.activeHabitId, twoHabits.habits[1].id);
+  await page.getByRole('button', { name: 'Мой путь', exact: true }).click();
+  await page.getByRole('button', { name: 'Утренняя зарядка', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Читать каждый день', exact: true }).click();
+
   await page.setViewportSize({ width: 320, height: 800 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.screenshot({ path: 'qa-calendar-mobile.png', fullPage: true });

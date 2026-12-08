@@ -38,18 +38,18 @@ export default async function run(page, ui) {
   let remote = null;
   for (let i = 0; i < 30; i++) {
     remote = await page.evaluate(() => fetch('/api/state').then(r => r.json()).catch(() => null));
-    if (remote && Object.values(remote.state?.entries ?? {}).some(e => e.check === 'F')) break;
+    if (remote && Object.values(remote.state?.entries ?? {}).flatMap(m => Object.values(m)).some(e => e.check === 'F')) break;
     await page.waitForTimeout(500);
   }
   console.log('API LOG:', apiLog.join(' | '));
   console.log('REMOTE rev', remote?.revision, 'entries', Object.keys(remote?.state?.entries ?? {}));
-  const remoteChecks = Object.values(remote?.state?.entries ?? {}).map(e => e.check);
+  const remoteChecks = Object.values(remote?.state?.entries ?? {}).flatMap(m => Object.values(m)).map(e => e.check);
   assert(remoteChecks.includes('F'), `remote checks: ${JSON.stringify(remoteChecks)} rev=${remote?.revision}`);
   const accountId = remote.accountId;
 
   await page.reload();
   await page.getByText('сохранено на сервере', { exact: false }).first().waitFor();
-  const persisted = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('mewego-state-v1')).entries).map(e => e.check));
+  const persisted = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('mewego-state-v1')).entries).flatMap(m => Object.values(m)).map(e => e.check));
   assert(persisted.includes('F'));
   await page.screenshot({ path: 'qa-cloud-connected.png', fullPage: false });
 
@@ -66,8 +66,8 @@ export default async function run(page, ui) {
   await page.getByRole('button', { name: 'Использовать серверную историю', exact: true }).click();
   await page.getByRole('button', { name: 'Ещё', exact: true }).waitFor();
   const recovered = await page.evaluate(() => JSON.parse(localStorage.getItem('mewego-state-v1')));
-  assert.equal(recovered.onboarding.habit.name, 'Серверная привычка');
-  assert(Object.values(recovered.entries).map(e => e.check).includes('F'));
+  assert.equal(recovered.habits[0].name, 'Серверная привычка');
+  assert(Object.values(recovered.entries).flatMap(m => Object.values(m)).map(e => e.check).includes('F'));
   let remoteAfter = null;
   for (let i = 0; i < 20; i++) {
     remoteAfter = await page.evaluate(() => fetch('/api/state').then(r => r.json()).catch(() => null));
@@ -75,7 +75,7 @@ export default async function run(page, ui) {
     await page.waitForTimeout(500);
   }
   assert.equal(remoteAfter?.accountId, accountId);
-  assert(Object.values(remoteAfter.state.entries ?? {}).some(e => e.check === 'F'));
+  assert(Object.values(remoteAfter.state.entries ?? {}).flatMap(m => Object.values(m)).some(e => e.check === 'F'));
   await page.screenshot({ path: 'qa-cloud-recovered.png', fullPage: false });
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { configuredDatabase, type Database } from './database';
+import { configuredDatabase, SCHEMA_VERSION, type Database } from './database';
 import { Repository, tokenHash, equalSecret, checksum } from './repository';
 import { ApiError, applyAction, importState, record, text, uuid } from './domain';
 
@@ -72,7 +72,7 @@ export function createHandler(database: () => Promise<Database> = configuredData
         try {
           const db = await database();
           await db.query('SELECT 1 AS ok');
-          return send(200, { available: true, mode: 'test', auth: 'private-test-session', schemaVersion: 1 });
+          return send(200, { available: true, mode: 'test', auth: 'private-test-session', schemaVersion: SCHEMA_VERSION });
         } catch { return send(503, { available: false, code: 'DATABASE_UNAVAILABLE', message: 'Серверная БД пока не настроена или недоступна.', requestId }); }
       }
       const db = await database();

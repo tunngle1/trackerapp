@@ -20,7 +20,7 @@ export function intervalStats(habit: Habit, state: AppState, from: string, to: s
   const today = todayStr();
   for (let d = from; d <= to; d = addDaysLocal(d, 1)) {
     if (!countScheduled(habit, d, state.pausedUntil, state.transfers) || d > today) continue;
-    const e: DayEntry | undefined = state.entries[d];
+    const e: DayEntry | undefined = state.entries[habit.id]?.[d];
     if (!e && d === today) continue;
     if (!e) u++;
     else if (e.check === 'F') f++;

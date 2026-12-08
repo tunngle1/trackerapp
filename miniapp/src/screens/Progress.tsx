@@ -13,15 +13,16 @@ function previousPeriod(from: string, days: number) {
 }
 
 export default function Progress() {
-  const { state, stage } = useStore();
-  const habit = state.onboarding!.habit;
+  const { state, stage, habit } = useStore();
   const kind = state.onboarding!.character;
+  if (!habit) return null;
+  const habitEntries = state.entries[habit.id] ?? {};
   const week = currentWeekBounds();
-  const weekData = planStats(habit, state.entries, week.from, week.to, state.pausedUntil, state.transfers);
+  const weekData = planStats(habit, habitEntries, week.from, week.to, state.pausedUntil, state.transfers);
   const prev = previousPeriod(week.from, 7);
-  const prevWeek = planStats(habit, state.entries, prev.from, prev.to, state.pausedUntil, state.transfers);
-  const totalDone = Object.values(state.entries).filter(e => e.habitId === habit.id && e.done).length;
-  const totalFull = Object.values(state.entries).filter(e => e.habitId === habit.id && e.full).length;
+  const prevWeek = planStats(habit, habitEntries, prev.from, prev.to, state.pausedUntil, state.transfers);
+  const totalDone = Object.values(habitEntries).filter(e => e.done).length;
+  const totalFull = Object.values(habitEntries).filter(e => e.full).length;
   const insights = localInsights(habit, state);
   const interval = intervalStats(habit, state, week.from, week.to);
   const pct = (value: number | null) => value === null ? '—' : `${Math.round(value * 100)}%`;

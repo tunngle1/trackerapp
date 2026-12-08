@@ -33,7 +33,7 @@ async function onboarded() { const a = await create(); const r = await action(a,
 
 test('database migrations are repeatable', async () => {
   await migrateDatabase(db);
-  assert.equal((await db.query('SELECT version FROM mewego_schema_versions')).length, 1);
+  assert.equal((await db.query('SELECT version FROM mewego_schema_versions')).length, 2);
 });
 test('health verifies database without exposing connection information', async () => {
   const r = await request('health');
@@ -63,7 +63,7 @@ test('server derives P/M/F/S from actual volume and awards a unique day only onc
   const a = await onboarded(); let revision = a.data.revision;
   for (const [value, expected] of [[3, 'P'], [5, 'M'], [12, 'M'], [20, 'F'], [30, 'F'], [0, 'S']]) {
     const r = await action(a, { type: 'LOG_ENTRY', date: '2026-11-05', value }, revision++);
-    assert.equal(r.status, 200); assert.equal(r.data.state.entries['2026-11-05'].check, expected);
+    assert.equal(r.status, 200); assert.equal(r.data.state.entries['habit-test']['2026-11-05'].check, expected);
     assert.equal(r.data.state.xp, expected === 'F' || expected === 'M' ? 10 : 0);
   }
   const ledger = await db.query('SELECT delta_xp FROM mewego_game_ledger WHERE account_id=$1', [a.data.accountId]);
@@ -89,18 +89,40 @@ test('concurrent changes use optimistic revisions instead of overwriting history
   const results = await Promise.all([action(a, { type: 'LOG_ENTRY', date: '2026-11-07', value: 20 }), action(a, { type: 'LOG_ENTRY', date: '2026-11-08', value: 5 })]);
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
   const state = await request('state', { cookie: a.cookie });
-  assert.equal(Object.keys(state.data.state.entries).length, 1);
+  assert.equal(Object.keys(state.data.state.entries['habit-test'] ?? {}).length, 1);
 });
 test('local import is one-time, recalculates rewards, preserves history and is retry-safe', async () => {
   const a = await create(), state = defaultState(), operationId = randomUUID();
-  state.onboarded = true; state.onboarding = onboarding().payload; state.xp = 99999; state.coins = 99999;
-  state.entries['2026-11-09'] = { date: '2026-11-09', habitId: habit().id, obligationId: 'local-one', planVersion: 1, value: 20, check: 'F', status: 'full', done: true, full: true, xpAwarded: 1000, coinsAwarded: 1000, recordedAt: '2026-11-09T10:00:00Z', updatedAt: '2026-11-09T10:00:00Z' };
+  state.onboarded = true; state.onboarding = { ...onboarding().payload, habit: undefined }; state.habits = [habit()]; state.activeHabitId = habit().id; state.xp = 99999; state.coins = 99999;
+  state.entries['habit-test'] = { '2026-11-09': { date: '2026-11-09', habitId: 'habit-test', obligationId: 'local-one', planVersion: 1, value: 20, check: 'F', status: 'full', done: true, full: true, xpAwarded: 1000, coinsAwarded: 1000, recordedAt: '2026-11-09T10:00:00Z', updatedAt: '2026-11-09T10:00:00Z' } };
   const body = { operationId, expectedRevision: 0, state };
   const imported = await request('import', { method: 'POST', cookie: a.cookie, body });
   assert.equal(imported.status, 200); assert.equal(imported.data.state.xp, 10); assert.equal(imported.data.state.coins, 1);
-  assert.equal(imported.data.state.entries['2026-11-09'].obligationId, 'local-one');
+  assert.equal(imported.data.state.entries['habit-test']['2026-11-09'].obligationId, 'local-one');
   assert.equal((await request('import', { method: 'POST', cookie: a.cookie, body })).data.duplicate, true);
   assert.equal((await request('import', { method: 'POST', cookie: a.cookie, body: { ...body, operationId: randomUUID(), expectedRevision: 1 } })).status, 409);
+});
+test('multiple habits keep separate entries, schedules, pauses and rewards', async () => {
+  const a = await onboarded(); let revision = a.data.revision;
+  const second = { ...habit(), id: 'habit-two', name: 'Вторая привычка', days: [0, 1, 2, 3, 4, 5, 6] };
+  let r = await action(a, { type: 'ADD_HABIT', habit: second }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.habits.length, 2); assert.equal(r.data.state.activeHabitId, 'habit-two');
+  r = await action(a, { type: 'LOG_ENTRY', habitId: 'habit-test', date: '2026-11-10', value: 20 }, revision++);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.state.entries['habit-test']['2026-11-10'].check, 'F');
+  assert.equal(r.data.state.entries['habit-two']?.['2026-11-10'], undefined);
+  r = await action(a, { type: 'LOG_CHECK', habitId: 'habit-two', date: '2026-11-10', check: 'M' }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.xp, 20); assert.equal(r.data.state.coins, 2);
+  r = await action(a, { type: 'PAUSE', habitId: 'habit-two', until: '2099-01-01' }, revision++);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.state.habits.find(h => h.id === 'habit-two').pauseRanges.length > 0, true);
+  assert.equal(r.data.state.pausedUntil, null);
+  r = await action(a, { type: 'ARCHIVE_HABIT', habitId: 'habit-two', archived: true }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.habits.find(h => h.id === 'habit-two').archived, true);
+  r = await action(a, { type: 'LOG_ENTRY', habitId: 'habit-two', date: '2026-11-11', value: 20 }, revision++);
+  assert.equal(r.status, 422);
+  const ledger = await db.query('SELECT habit_id, delta_xp FROM mewego_game_ledger WHERE account_id=$1', [a.data.accountId]);
+  assert.deepEqual(ledger.map(l => `${l.habit_id}:${l.delta_xp}`).sort(), ['habit-test:10', 'habit-two:10']);
 });
 test('malformed financial input returns validation error rather than a server exception', async () => {
   const a = await onboarded();
