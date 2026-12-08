@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
-import type { AppState } from '../src/types.ts';
-import type { Database } from './database.ts';
-import { ApiError, checksum, creditedDates, defaultState } from './domain.ts';
+import type { AppState } from '../src/types';
+import type { Database } from './database';
+import { ApiError, checksum, creditedDates, defaultState } from './domain';
 
 export const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex');
 const newToken = () => randomBytes(32).toString('base64url');

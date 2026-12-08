@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
-import { memoryDatabase } from './memory.ts';
-import { configuredDatabase, migrateDatabase } from './database.ts';
-import { createHandler } from './handler.ts';
+import { memoryDatabase } from './memory';
+import { configuredDatabase, migrateDatabase } from './database';
+import { createHandler } from './handler';
 
 process.env.APP_ORIGIN ??= 'http://127.0.0.1:5173';
 const db = process.env.DATABASE_URL ? await configuredDatabase() : await memoryDatabase();

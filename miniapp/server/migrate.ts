@@ -1,4 +1,4 @@
-import { configuredDatabase, SCHEMA_VERSION } from './database.ts';
+import { configuredDatabase, SCHEMA_VERSION } from './database';
 
 try {
   await configuredDatabase();

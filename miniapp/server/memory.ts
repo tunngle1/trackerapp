@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import type { Database, Row } from './database.ts';
+import type { Database, Row } from './database';
 
 export async function memoryDatabase(): Promise<Database & { close: () => Promise<void> }> {
   const pg = new PGlite();

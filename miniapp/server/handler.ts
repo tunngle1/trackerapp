@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { configuredDatabase, type Database } from './database.ts';
-import { Repository, tokenHash, equalSecret, checksum } from './repository.ts';
-import { ApiError, applyAction, importState, record, text, uuid } from './domain.ts';
+import { configuredDatabase, type Database } from './database';
+import { Repository, tokenHash, equalSecret, checksum } from './repository';
+import { ApiError, applyAction, importState, record, text, uuid } from './domain';
 
 export type ApiRequest = IncomingMessage & { body?: unknown };
 const secure = () => process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { defaultState, migrateState, reducer, isScheduled, statusForValue, checkForStatus, todayStr, type Action } from '../src/store.tsx';
-import { validLocalDate, planAt } from '../src/schedule.ts';
-import { validZone } from '../src/onboarding.ts';
-import { validateFinance } from '../src/finance.ts';
-import type { AppState, Habit } from '../src/types.ts';
+import { defaultState, migrateState, reducer, isScheduled, statusForValue, checkForStatus, todayStr, type Action } from '../src/store';
+import { validLocalDate, planAt } from '../src/schedule';
+import { validZone } from '../src/onboarding';
+import { validateFinance } from '../src/finance';
+import type { AppState, Habit } from '../src/types';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
