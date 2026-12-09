@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { currentWeekBounds, isScheduled, planStats, todayStr } from '../store';
 import { useStore } from '../store';
 import { Badge, Card, Disclosure, GhostButton, InlineConfirm, ModalSheet, PrimaryButton } from '../components/ui';
@@ -136,18 +137,18 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
             type="button"
             aria-label="Предыдущий месяц привычки"
             onClick={() => setOffset(o => o - 1)}
-            className="w-10 h-10 rounded-full bg-white border border-ink/15 font-black hover:bg-cream-dark/40 shrink-0"
+            className="w-10 h-10 rounded-full bg-white border border-ink/15 flex items-center justify-center hover:bg-cream-dark/40 shrink-0"
           >
-            ‹
+            <ChevronLeft className="w-5 h-5" />
           </button>
           <div className="font-black text-lg capitalize text-ink text-center">{monthName}</div>
           <button
             type="button"
             aria-label="Следующий месяц привычки"
             onClick={() => setOffset(o => o + 1)}
-            className="w-10 h-10 rounded-full bg-white border border-ink/15 font-black hover:bg-cream-dark/40 shrink-0"
+            className="w-10 h-10 rounded-full bg-white border border-ink/15 flex items-center justify-center hover:bg-cream-dark/40 shrink-0"
           >
-            ›
+            <ChevronRight className="w-5 h-5" />
           </button>
         </div>
         {offset !== 0 && (

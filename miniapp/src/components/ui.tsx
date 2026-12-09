@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Drawer } from 'vaul';
+import { ChevronDown, X } from 'lucide-react';
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`card ${className}`}>{children}</div>;
@@ -48,7 +50,7 @@ export function GhostButton({ children, onClick, disabled, type = 'button', clas
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`min-h-11 rounded-2xl border border-ink/15 bg-white/85 hover:bg-white font-semibold leading-tight py-2.5 px-4 active:scale-[0.98] transition disabled:opacity-40 ${className}`}
+      className={`min-h-11 rounded-2xl border border-ink/15 bg-white/85 hover:bg-white font-semibold leading-tight py-2.5 px-4 active:scale-[0.98] transition disabled:opacity-40 inline-flex items-center justify-center gap-2 ${className}`}
     >
       {children}
     </button>
@@ -137,21 +139,13 @@ export function Disclosure({
   className?: string;
 }) {
   return (
-    <details open={defaultOpen} className={`rounded-2xl border border-ink/10 bg-white/70 ${className}`}>
+    <details open={defaultOpen} className={`rounded-2xl border border-ink/10 bg-white/75 ${className}`}>
       <summary className="min-h-11 px-3.5 py-2.5 cursor-pointer flex items-center justify-between gap-2 text-sm font-semibold text-ink select-none">
         <span className="min-w-0 flex-1">{summary}</span>
-        <svg
+        <ChevronDown
           aria-hidden="true"
-          viewBox="0 0 20 20"
-          fill="currentColor"
           className="disclosure-chevron w-4 h-4 shrink-0 text-ink/50 transition-transform duration-200"
-        >
-          <path
-            fillRule="evenodd"
-            d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
-            clipRule="evenodd"
-          />
-        </svg>
+        />
       </summary>
       <div className="px-3.5 pb-3.5 pt-1 border-t border-ink/5">{children}</div>
     </details>
@@ -171,47 +165,41 @@ export function ModalSheet({
   onClose: () => void;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-ink/45 backdrop-blur-[2px] p-0 sm:p-4"
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="w-full max-w-[480px] max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#fbf5e5] border border-ink/15 shadow-2xl"
-      >
-        <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-ink/10 shrink-0">
-          <div className="min-w-0">
-            <h2 className="text-lg font-black leading-tight text-ink">{title}</h2>
-            {subtitle && <p className="text-xs text-ink/65 mt-0.5">{subtitle}</p>}
+    <Drawer.Root open={open} onOpenChange={next => { if (!next) onClose(); }}>
+      <Drawer.Portal>
+        <Drawer.Overlay className="fixed inset-0 z-50 bg-ink/45 backdrop-blur-[2px]" />
+        <Drawer.Content
+          aria-describedby={subtitle ? undefined : undefined}
+          className="fixed bottom-0 left-0 right-0 z-50 mx-auto w-full max-w-[480px] max-h-[90dvh] flex flex-col rounded-t-[28px] bg-[#fbf5e5] border-t border-ink/12 shadow-2xl outline-none"
+        >
+          <div className="mx-auto mt-3 mb-1 h-1.5 w-12 shrink-0 rounded-full bg-ink/20" aria-hidden="true" />
+          <div className="flex items-start justify-between gap-3 px-5 pt-2 pb-3 border-b border-ink/10 shrink-0">
+            <div className="min-w-0">
+              <Drawer.Title asChild>
+                <h2 className="text-lg font-black leading-tight text-ink">{title}</h2>
+              </Drawer.Title>
+              {subtitle && (
+                <Drawer.Description className="text-xs text-ink/65 mt-0.5">
+                  {subtitle}
+                </Drawer.Description>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="Закрыть"
+              onClick={onClose}
+              className="w-10 h-10 rounded-full border border-ink/15 bg-white flex items-center justify-center text-ink/70 hover:text-ink shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            aria-label="Закрыть"
-            onClick={onClose}
-            className="w-10 h-10 rounded-full border border-ink/15 bg-white flex items-center justify-center text-ink/70 hover:text-ink font-bold shrink-0"
-          >
-            ✕
-          </button>
-        </div>
-        <div className="overflow-y-auto px-5 py-4 space-y-4 pb-[max(env(safe-area-inset-bottom),16px)]">
-          {children}
-        </div>
-      </div>
-    </div>
+          <div className="overflow-y-auto px-5 py-4 space-y-4 pb-[max(env(safe-area-inset-bottom),20px)]">
+            {children}
+          </div>
+        </Drawer.Content>
+      </Drawer.Portal>
+    </Drawer.Root>
   );
 }
 
@@ -282,7 +270,7 @@ export function EmptyState({
 
 export function StatusHelpGuide() {
   return (
-    <div className="rounded-2xl border border-ink/10 bg-cream-dark/55 p-3.5 text-xs text-ink/80 space-y-2">
+    <div className="rounded-2xl border border-ink/10 bg-white/80 p-3.5 text-xs text-ink/80 space-y-2">
       <div className="font-bold text-ink">Как устроены отметки</div>
       <div className="grid grid-cols-1 gap-1.5">
         <div><span className="font-bold text-orange-700">F — полная цель:</span> выполнена обычная планка (+10 XP, +1 монета).</div>

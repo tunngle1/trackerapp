@@ -1,5 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Toaster, toast } from 'sonner';
+import { CalendarDays, CheckCircle2, SlidersHorizontal, Sparkles, Wallet, type LucideIcon } from 'lucide-react';
 import { StoreProvider, useStore } from './store';
+import { useTelegram } from './telegram';
 import Onboarding from './screens/Onboarding';
 import Home from './screens/Home';
 import Path from './screens/Path';
@@ -7,7 +10,6 @@ import CalendarScreen from './screens/Calendar';
 import Pet from './screens/Pet';
 import Progress from './screens/Progress';
 import Profile from './screens/Profile';
-import { icons } from './data/assets';
 import ErrorBoundary from './components/ErrorBoundary';
 import { SegmentedControl } from './components/ui';
 
@@ -19,12 +21,12 @@ type Tab = 'home' | 'path' | 'finance' | 'hero' | 'profile';
 type PathSubTab = 'calendar' | 'summary' | 'goals' | 'life';
 type HeroSubTab = 'room' | 'stages';
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'home', label: 'Сегодня', icon: icons.bolt },
-  { id: 'path', label: 'Мой путь', icon: icons.crystal },
-  { id: 'finance', label: 'Деньги', icon: icons.chip },
-  { id: 'hero', label: 'Герой', icon: icons.gear },
-  { id: 'profile', label: 'Ещё', icon: icons.flower },
+const TABS: { id: Tab; label: string; Icon: LucideIcon }[] = [
+  { id: 'home', label: 'Сегодня', Icon: CheckCircle2 },
+  { id: 'path', label: 'Мой путь', Icon: CalendarDays },
+  { id: 'finance', label: 'Деньги', Icon: Wallet },
+  { id: 'hero', label: 'Герой', Icon: Sparkles },
+  { id: 'profile', label: 'Ещё', Icon: SlidersHorizontal },
 ];
 
 const PATH_TABS: { id: PathSubTab; label: string }[] = [
@@ -41,11 +43,26 @@ const HERO_TABS: { id: HeroSubTab; label: string }[] = [
 
 function Shell() {
   const { state, cloud } = useStore();
+  const { haptic } = useTelegram();
   const [tab, setTab] = useState<Tab>('home');
+  const mountedRef = useRef(false);
+  const lastMsgRef = useRef(state.lastResultMessage);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [tab]);
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      lastMsgRef.current = state.lastResultMessage;
+      return;
+    }
+    if (state.lastResultMessage && state.lastResultMessage !== lastMsgRef.current) {
+      toast.success(state.lastResultMessage, { id: 'mewego-result', duration: 2800 });
+    }
+    lastMsgRef.current = state.lastResultMessage;
+  }, [state.lastResultMessage]);
 
   if (!state.onboarded) {
     return (
@@ -82,22 +99,25 @@ function Shell() {
         {tab === 'profile' && <Profile />}
       </div>
       <nav aria-label="Основная навигация" className="bottom-nav">
-        <div className="grid grid-cols-5 max-w-[480px] mx-auto px-1 pt-1.5 gap-0.5">
-          {TABS.map(t => {
-            const active = tab === t.id;
+        <div className="grid grid-cols-5 max-w-[480px] mx-auto px-1.5 pt-1.5 gap-1">
+          {TABS.map(({ id, label, Icon }) => {
+            const active = tab === id;
             return (
               <button
-                key={t.id}
+                key={id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
-                onClick={() => setTab(t.id)}
+                onClick={() => {
+                  haptic('light');
+                  setTab(id);
+                }}
                 className={`min-h-[60px] flex flex-col items-center justify-center rounded-2xl py-2 px-0.5 gap-1 transition active:scale-95 ${
-                  active ? 'bg-teal-700/12 text-teal-800' : 'text-ink/55 hover:text-ink/85'
+                  active ? 'bg-teal-700/12 text-teal-800' : 'text-ink/50 hover:text-ink/85'
                 }`}
               >
-                <img src={t.icon} alt="" className={`w-7 h-7 object-contain transition ${active ? 'scale-105' : 'opacity-65'}`} />
+                <Icon className="w-6 h-6 shrink-0" strokeWidth={active ? 2.3 : 1.85} />
                 <span className={`text-[10px] min-[375px]:text-[11px] leading-none whitespace-nowrap ${active ? 'font-extrabold' : 'font-semibold'}`}>
-                  {t.label}
+                  {label}
                 </span>
               </button>
             );
@@ -178,6 +198,14 @@ function Hero() {
 export default function App() {
   return (
     <ErrorBoundary>
+      <Toaster
+        position="top-center"
+        richColors
+        mobileOffset={14}
+        toastOptions={{
+          style: { borderRadius: '16px', fontFamily: 'inherit' },
+        }}
+      />
       <StoreProvider>
         <Shell />
       </StoreProvider>

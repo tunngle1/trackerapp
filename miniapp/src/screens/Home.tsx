@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CalendarArrowUp, Check, HelpCircle, SlidersHorizontal, StickyNote, XCircle, Zap } from 'lucide-react';
 import { useStore, formatUnit, entryFor, statusForValue, checkForStatus } from '../store';
 import { useTelegram } from '../telegram';
 import { icons, stateImage } from '../data/assets';
@@ -214,6 +215,13 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
 
   const plan = planAt(habit, date);
   const check = entry?.check;
+  const showFactBox = Boolean(
+    entry &&
+      (entry.check === 'P' ||
+        entry.check === 'S' ||
+        Boolean(entry.note) ||
+        (!plan.noQuantity && entry.value !== plan.targetMin && entry.value !== plan.targetGoal)),
+  );
 
   const logToday = (value: number, noteText?: string) => {
     haptic('medium');
@@ -256,7 +264,7 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
         {check && <Badge tone={checkTone(check)} className="shrink-0">Готово: {check}</Badge>}
       </div>
 
-      {entry && (
+      {showFactBox && entry && (
         <div className="rounded-2xl bg-cream-dark/50 px-3.5 py-2.5 text-sm text-ink/85 space-y-0.5">
           <div>
             <b>Факт:</b>{' '}
@@ -283,8 +291,9 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
             check === 'M' ? 'ring-3 ring-teal-300' : ''
           }`}
         >
-          <span className="font-extrabold text-base leading-tight">
-            {check === 'M' ? '✓ ' : ''}Минимум
+          <span className="font-extrabold text-base leading-tight inline-flex items-center gap-1">
+            {check === 'M' && <Check className="w-4 h-4 shrink-0" strokeWidth={2.75} />}
+            Минимум
           </span>
           <span className="text-xs text-white/85 font-medium mt-1 line-clamp-2">
             {plan.noQuantity ? plan.minimumText || 'Минимальная версия' : formatUnit(plan.targetMin, plan)}
@@ -299,8 +308,9 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
             check === 'F' ? 'ring-3 ring-orange-200' : ''
           }`}
         >
-          <span className="font-extrabold text-base leading-tight">
-            {check === 'F' ? '✓ ' : ''}Полностью
+          <span className="font-extrabold text-base leading-tight inline-flex items-center gap-1">
+            {check === 'F' && <Check className="w-4 h-4 shrink-0" strokeWidth={2.75} />}
+            Полностью
           </span>
           <span className="text-xs text-white/90 font-medium mt-1 line-clamp-2">
             {plan.noQuantity ? plan.goalText || 'Обычная версия' : formatUnit(plan.targetGoal, plan)}
@@ -314,17 +324,19 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
             type="button"
             aria-label="P · действие ниже минимума"
             onClick={() => logCheck('P')}
-            className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-3 py-2 text-xs font-semibold text-ink/80 hover:bg-cream-dark/60 transition"
+            className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-2.5 py-2 text-xs font-semibold text-ink/80 hover:bg-cream-dark/60 transition inline-flex items-center justify-center gap-1.5"
           >
-            Ниже минимума (P)
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+            <span>Ниже минимума (P)</span>
           </button>
         ) : (
           <button
             type="button"
             onClick={() => setCustomOpen(true)}
-            className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-3 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-50 transition"
+            className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-2.5 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-50 transition inline-flex items-center justify-center gap-1.5"
           >
-            Свой результат / P
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <span>Свой результат / P</span>
           </button>
         )}
 
@@ -332,29 +344,32 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
           type="button"
           aria-label="S · не было"
           onClick={() => logCheck('S')}
-          className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-3 py-2 text-xs font-semibold text-ink/75 hover:bg-stone-100 transition"
+          className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-2.5 py-2 text-xs font-semibold text-ink/75 hover:bg-stone-100 transition inline-flex items-center justify-center gap-1.5"
         >
-          Не было (S)
+          <XCircle className="w-3.5 h-3.5 shrink-0 text-stone-500" />
+          <span>Не было (S)</span>
         </button>
 
         {!entry && (
           <button
             type="button"
             onClick={() => setTransferOpen(true)}
-            className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-3 py-2 text-xs font-semibold text-ink/75 hover:bg-violet-50 transition"
+            className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-2.5 py-2 text-xs font-semibold text-ink/75 hover:bg-violet-50 transition inline-flex items-center justify-center gap-1.5"
           >
-            Перенести
+            <CalendarArrowUp className="w-3.5 h-3.5 shrink-0 text-violet-700" />
+            <span>Перенести</span>
           </button>
         )}
 
         <button
           type="button"
           onClick={() => setNoteOpen(v => !v)}
-          className={`min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-3 py-2 text-xs font-semibold text-ink/75 hover:bg-cream-dark/60 transition ${
+          className={`min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-2.5 py-2 text-xs font-semibold text-ink/75 hover:bg-cream-dark/60 transition inline-flex items-center justify-center gap-1.5 ${
             entry ? 'col-span-2' : ''
           }`}
         >
-          {note.trim() ? 'Заметка •' : 'Заметка'}
+          <StickyNote className="w-3.5 h-3.5 shrink-0" />
+          <span>{note.trim() ? 'Заметка •' : 'Заметка'}</span>
         </button>
       </div>
 
@@ -377,8 +392,9 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
       )}
 
       <div className="flex items-center justify-between gap-2 text-xs text-ink/50 pt-1">
-        <button type="button" onClick={() => setHelpOpen(true)} className="underline underline-offset-4 py-1 hover:text-ink">
-          Что значат M, F, P, S?
+        <button type="button" onClick={() => setHelpOpen(true)} className="inline-flex items-center gap-1 underline underline-offset-4 py-1 hover:text-ink">
+          <HelpCircle className="w-3.5 h-3.5" />
+          <span>Что значат M, F, P, S?</span>
         </button>
         {entry && (
           <button
@@ -481,7 +497,10 @@ export default function Home() {
             <span className="text-ink/30">·</span>
             <span>{state.coins} монет</span>
             <span className="text-ink/30">·</span>
-            <span>⚡ {state.energy}/3</span>
+            <span className="inline-flex items-center gap-0.5">
+              <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+              {state.energy}/3
+            </span>
           </button>
         </div>
       </div>
@@ -516,12 +535,6 @@ export default function Home() {
         </Card>
       ) : (
         todayObligations.map(o => <HabitToday key={o.habit.id} habit={o.habit} entry={o.entry} date={o.date} />)
-      )}
-
-      {state.lastResultMessage && (
-        <div className="rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-semibold text-teal-900 animate-pop">
-          {state.lastResultMessage}
-        </div>
       )}
 
       {outingAvailable && (

@@ -11,6 +11,9 @@ declare global {
         ready: () => void;
         expand: () => void;
         close: () => void;
+        disableVerticalSwipes?: () => void;
+        setHeaderColor?: (color: string) => void;
+        setBackgroundColor?: (color: string) => void;
         HapticFeedback?: { impactOccurred: (s: 'light' | 'medium' | 'heavy') => void };
       };
     };
@@ -22,6 +25,9 @@ export function useTelegram() {
     const tg = window.Telegram?.WebApp;
     tg?.ready();
     tg?.expand();
+    tg?.disableVerticalSwipes?.();
+    tg?.setHeaderColor?.('#fbf5e5');
+    tg?.setBackgroundColor?.('#fbf5e5');
   }, []);
 
   const wa = window.Telegram?.WebApp;

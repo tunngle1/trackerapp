@@ -1,6 +1,8 @@
 import { cloneElement, useId, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
+import { toast } from 'sonner';
+import { ArrowLeft, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useStore } from '../store';
-import { Badge, Card, Disclosure, GhostButton, InlineConfirm, PrimaryButton, ProgressBar, SegmentedControl } from '../components/ui';
+import { Badge, Card, Disclosure, GhostButton, InlineConfirm, ModalSheet, PrimaryButton, ProgressBar, SegmentedControl } from '../components/ui';
 import { downloadJson } from '../export';
 import {
   CURRENCIES, PURCHASE_STATUS_LABELS, TRANSACTION_LABELS, categoryNet, commitmentPaid, financeToday, goalBalance, money,
@@ -86,9 +88,14 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
 
   const commit = (command: FinanceCommand): boolean => {
     const error = validateFinance(finance, command);
-    setMessage(error ?? (cloud.phase === 'connected' ? 'Сохранено (ожидает синхронизации).' : 'Сохранено на этом устройстве.'));
-    if (error) return false;
+    const okMsg = cloud.phase === 'connected' ? 'Сохранено (ожидает синхронизации).' : 'Сохранено на этом устройстве.';
+    setMessage(error ?? okMsg);
+    if (error) {
+      toast.error(error, { id: 'finance-status' });
+      return false;
+    }
     dispatch({ type: 'FINANCE', command });
+    if (command.type !== 'enable') toast.success(okMsg, { id: 'finance-status', duration: 2200 });
     return true;
   };
 
@@ -135,7 +142,12 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
 
   return (
     <section className="finance-screen px-4 pt-4 pb-6 space-y-3.5">
-      {onBack && <GhostButton onClick={onBack}>← Назад в настройки</GhostButton>}
+      {onBack && (
+        <GhostButton onClick={onBack}>
+          <ArrowLeft className="w-4 h-4 shrink-0" />
+          <span>Назад в настройки</span>
+        </GhostButton>
+      )}
 
       {!finance.enabled ? (
         <Card className="p-5 space-y-3">
@@ -162,10 +174,10 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
               <button
                 type="button"
                 aria-label="Предыдущий месяц"
-                className="min-h-11 rounded-xl border border-ink/20 bg-white font-black"
+                className="min-h-11 rounded-xl border border-ink/20 bg-white flex items-center justify-center"
                 onClick={() => { setMonth(shiftMonth(month, -1)); setEditing(null); }}
               >
-                ‹
+                <ChevronLeft className="w-5 h-5" />
               </button>
               <Field label="Месяц">
                 <input
@@ -184,10 +196,10 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
               <button
                 type="button"
                 aria-label="Следующий месяц"
-                className="min-h-11 rounded-xl border border-ink/20 bg-white font-black"
+                className="min-h-11 rounded-xl border border-ink/20 bg-white flex items-center justify-center"
                 onClick={() => { setMonth(shiftMonth(month, 1)); setEditing(null); }}
               >
-                ›
+                <ChevronRight className="w-5 h-5" />
               </button>
             </div>
 
@@ -220,13 +232,20 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
             </Card>
           )}
           {message && (
-            <p role="status" className="text-sm font-semibold text-teal-800 px-1">
+            <p role="status" className="sr-only">
               {message}
             </p>
           )}
 
           {tab === 'overview' && !future && (
             <div className="space-y-3.5">
+              <PrimaryButton
+                onClick={() => { setPrefillPurchase(null); setEditing('new'); }}
+                className="inline-flex items-center justify-center gap-2"
+              >
+                <Plus className="w-5 h-5 shrink-0" />
+                <span>Записать доход или расход</span>
+              </PrimaryButton>
               {!summary.rows.length ? (
                 <Card className="p-5 text-center text-sm text-ink/70">Записей пока нет.</Card>
               ) : (
@@ -387,24 +406,6 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
               <PrimaryButton onClick={() => { setPrefillPurchase(null); setEditing('new'); }}>
                 Добавить операцию
               </PrimaryButton>
-
-              {editing && (
-                <TransactionForm
-                  key={editing === 'new' ? `new-${prefillPurchase?.id ?? 'plain'}` : editing.id}
-                  finance={finance}
-                  initial={editing === 'new' ? undefined : editing}
-                  prefillPurchase={editing === 'new' ? prefillPurchase ?? undefined : undefined}
-                  month={month}
-                  currency={currency}
-                  onCancel={() => { setEditing(null); setPrefillPurchase(null); }}
-                  onSave={transaction => {
-                    if (commit({ type: 'transaction', transaction })) {
-                      setEditing(null);
-                      setPrefillPurchase(null);
-                    }
-                  }}
-                />
-              )}
 
               <Disclosure summary="Фильтры">
                 <div className="space-y-3 pt-2">
@@ -662,6 +663,30 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
               </GhostButton>
             </div>
           </Disclosure>
+          <ModalSheet
+            open={Boolean(editing)}
+            onClose={() => { setEditing(null); setPrefillPurchase(null); }}
+            title={editing && editing !== 'new' ? 'Исправить операцию' : 'Новая операция'}
+            subtitle={`${month} · ${currency}`}
+          >
+            {editing && (
+              <TransactionForm
+                key={editing === 'new' ? `new-${prefillPurchase?.id ?? 'plain'}` : editing.id}
+                finance={finance}
+                initial={editing === 'new' ? undefined : editing}
+                prefillPurchase={editing === 'new' ? prefillPurchase ?? undefined : undefined}
+                month={month}
+                currency={currency}
+                onCancel={() => { setEditing(null); setPrefillPurchase(null); }}
+                onSave={transaction => {
+                  if (commit({ type: 'transaction', transaction })) {
+                    setEditing(null);
+                    setPrefillPurchase(null);
+                  }
+                }}
+              />
+            )}
+          </ModalSheet>
         </>
       )}
     </section>
@@ -719,8 +744,7 @@ function TransactionForm({
   const goals = finance.goals.filter(g => g.currency === draft.currency);
 
   return (
-    <form onSubmit={submit} className="card p-4 space-y-3">
-      <h2 className="font-bold text-base">{initial ? 'Исправить операцию' : 'Новая операция'}</h2>
+    <form onSubmit={submit} className="space-y-3">
       <Field label="Тип операции">
         <select className={fieldClass} value={draft.kind} onChange={e => patch({ kind: e.target.value as TransactionKind })}>
           {Object.entries(TRANSACTION_LABELS).map(([k, v]) => <option value={k} key={k}>{v}</option>)}

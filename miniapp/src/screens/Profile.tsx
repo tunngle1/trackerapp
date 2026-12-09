@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react';
+import { Download, Pause, Pencil, Plus, Wallet } from 'lucide-react';
 import { downloadJson, localExport } from '../export';
 import CloudPanel from '../components/CloudPanel';
 
@@ -396,7 +397,8 @@ export default function Profile() {
           Месячный учёт, план/факт, обязательные платежи, накопления и цели — отдельно от привычек и XP.
         </p>
         <GhostButton onClick={() => setFinanceOpen(true)} className="w-full">
-          {state.finance.enabled ? 'Открыть мои деньги' : 'Посмотреть финансовый модуль'}
+          <Wallet className="w-4 h-4 shrink-0 text-teal-700" />
+          <span>{state.finance.enabled ? 'Открыть мои деньги' : 'Посмотреть финансовый модуль'}</span>
         </GhostButton>
       </Card>
 
@@ -430,13 +432,15 @@ export default function Profile() {
                   {!habit.archived && (
                     <>
                       <GhostButton onClick={() => setEditingHabit(habit)} className="!min-h-10 text-xs">
-                        Изменить план
+                        <Pencil className="w-3.5 h-3.5 shrink-0" />
+                        <span>Изменить план</span>
                       </GhostButton>
                       <GhostButton
                         onClick={() => setPauseTarget({ habit, currentUntil: activePause?.to ?? null })}
                         className="!min-h-10 text-xs"
                       >
-                        {activePause ? `Пауза до ${activePause.to.slice(5)}` : 'Пауза'}
+                        <Pause className="w-3.5 h-3.5 shrink-0" />
+                        <span>{activePause ? `Пауза до ${activePause.to.slice(5)}` : 'Пауза'}</span>
                       </GhostButton>
                       <InlineConfirm
                         label="В архив"
@@ -458,7 +462,8 @@ export default function Profile() {
         </div>
         {state.habits.filter(h => !h.archived).length < 20 && (
           <GhostButton className="w-full" onClick={() => setAddingHabit(v => !v)}>
-            {addingHabit ? 'Скрыть форму' : 'Добавить привычку'}
+            {!addingHabit && <Plus className="w-4 h-4 shrink-0" />}
+            <span>{addingHabit ? 'Скрыть форму' : 'Добавить привычку'}</span>
           </GhostButton>
         )}
         {addingHabit && <AddHabitForm onDone={() => setAddingHabit(false)} />}
@@ -526,7 +531,8 @@ export default function Profile() {
           На устройстве хранится рабочая копия. Полный экспорт включает привычки, цели, события жизни, заметки, финансы и резервную копию — сохраняй его в безопасном месте.
         </div>
         <GhostButton onClick={() => downloadJson('mewego-local-export.json', localExport(state))} className="w-full">
-          Экспортировать все мои данные
+          <Download className="w-4 h-4 shrink-0" />
+          <span>Экспортировать все мои данные</span>
         </GhostButton>
         <p className="text-xs text-ink/70 break-words">
           Поддержка: <a className="underline font-semibold" href="mailto:Natochka1987@yandex.ru">Natochka1987@yandex.ru</a>. Не отправляй пароли, коды или реквизиты карты.
