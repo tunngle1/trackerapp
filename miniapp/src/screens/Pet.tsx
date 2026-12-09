@@ -18,71 +18,71 @@ const DECOR_ITEMS = [
 ];
 
 const SHOP_ITEMS = [
-  { icon: icons.shell, name: 'Ракушка друга', desc: 'Украшение для комнаты' },
-  { icon: icons.spring, name: 'Пружина энергии', desc: 'Предпросмотр находки, без игрового эффекта' },
+  { icon: icons.shell, name: 'Ракушка друга', desc: 'Декор комнаты' },
+  { icon: icons.spring, name: 'Пружина энергии', desc: 'Предпросмотр' },
   { icon: icons.maple, name: 'Осенний лист', desc: 'Редкий декор' },
   { icon: icons.crystal, name: 'Кристалл пути', desc: 'Особый предмет' },
 ];
 
 export default function Pet() {
-  const { state, stage } = useStore();
+  const { state, stage, dayNumber } = useStore();
   const kind = state.onboarding!.character;
   const hour = new Date().getHours();
   const scene = roomScene(kind, hour);
   const asleep = hour >= 22 || hour < 7;
 
   return (
-    <div className="px-4 min-[390px]:px-5 pt-4 pb-6 space-y-4">
-      <div className="relative rounded-3xl overflow-hidden h-72 min-[390px]:h-80 shadow-md">
+    <div className="px-4 pt-4 pb-6 space-y-3.5">
+      <div className="relative rounded-3xl overflow-hidden h-64 min-[390px]:h-72 shadow-md">
         <img src={scene} alt="Комната героя" className="absolute inset-0 w-full h-full object-cover" />
-        <div className="absolute bottom-3 left-0 right-0 flex justify-center">
+        <div className="absolute bottom-2 left-0 right-0 flex justify-center">
           <img
             src={stateImage(kind, asleep ? 'sleep' : 'wait', stage)}
             alt={state.onboarding?.heroName ?? ''}
-            className={`h-48 min-[390px]:h-52 object-contain drop-shadow-2xl ${asleep || !state.settings.animations ? '' : 'animate-floaty'}`}
+            className={`h-44 min-[390px]:h-48 object-contain drop-shadow-2xl ${asleep || !state.settings.animations ? '' : 'animate-floaty'}`}
           />
         </div>
-        <div className="absolute top-3 left-3 rounded-full bg-ink/60 text-white text-xs font-bold px-3 py-1.5 backdrop-blur">
-          {asleep ? 'Отдыхает (ночь)' : kind === 'robot' ? 'Мастерская робота' : 'Комната кота'}
+        <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+          <span className="rounded-full bg-ink/60 text-white text-xs font-bold px-3 py-1 backdrop-blur">
+            {asleep ? 'Отдыхает' : kind === 'robot' ? 'Мастерская' : 'Комната'}
+          </span>
+          <span className="rounded-full bg-ink/60 text-white text-xs font-bold px-3 py-1 backdrop-blur tabular-nums">
+            Стадия {stage} · день {dayNumber}/90
+          </span>
         </div>
       </div>
 
       <Card className="p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="font-bold text-ink">Коллекция находок и декора</div>
-          <Badge tone="neutral">12 предметов</Badge>
+          <div className="font-bold text-ink">Предпросмотр предметов</div>
+          <span className="text-xs font-bold text-amber-700 tabular-nums">{state.coins} монет</span>
         </div>
-        <div className="grid grid-cols-4 gap-2 min-[390px]:gap-3">
-          {DECOR_ITEMS.map(item => (
-            <div key={item.name} className="flex flex-col items-center gap-1 rounded-xl bg-cream-dark/45 p-2 text-center">
-              <img src={item.icon} alt={item.name} className="w-9 h-9 min-[390px]:w-11 min-[390px]:h-11 object-contain" />
-              <span className="text-[10px] leading-tight text-ink/70 font-medium">{item.name}</span>
+        <p className="text-xs text-ink/60">
+          Размещение в комнате откроется после 90 дней и готовности инвентаря. Сейчас монеты не списываются.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          {SHOP_ITEMS.map(item => (
+            <div key={item.name} className="rounded-2xl bg-cream-dark/40 border border-ink/8 p-2.5 flex items-center gap-2">
+              <img src={item.icon} alt="" className="w-9 h-9 object-contain shrink-0" />
+              <div className="min-w-0">
+                <div className="font-semibold text-xs text-ink leading-tight">{item.name}</div>
+                <div className="text-[11px] text-ink/55 mt-0.5">{item.desc}</div>
+              </div>
             </div>
           ))}
         </div>
       </Card>
 
-      <Card className="p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="font-bold text-ink">Предпросмотр предметов</div>
-          <div className="text-sm font-bold text-amber-700 tabular-nums">{state.coins} монет</div>
-        </div>
-        <p className="text-xs text-ink/65">
-          Размещение предметов в комнате откроется после 90 активных дней и готовности инвентаря. Сейчас монеты не списываются.
-        </p>
-        <div className="space-y-2">
-          {SHOP_ITEMS.map(item => (
-            <div key={item.name} className="flex items-center gap-2.5 rounded-2xl bg-cream-dark/40 border border-ink/10 p-3">
-              <img src={item.icon} alt="" className="w-10 h-10 object-contain shrink-0" />
-              <div className="flex-1 min-w-0">
-                <div className="font-semibold text-sm text-ink">{item.name}</div>
-                <div className="text-xs text-ink/60">{item.desc}</div>
-              </div>
-              <Badge tone="neutral" className="shrink-0">Без покупки</Badge>
+      <Disclosure summary="Коллекция находок (12)">
+        <div className="grid grid-cols-4 gap-2 pt-2">
+          {DECOR_ITEMS.map(item => (
+            <div key={item.name} className="flex flex-col items-center gap-1 rounded-xl bg-cream-dark/40 p-2 text-center">
+              <img src={item.icon} alt={item.name} className="w-8 h-8 object-contain" />
+              <span className="text-[10px] leading-tight text-ink/70 font-medium">{item.name}</span>
             </div>
           ))}
         </div>
-      </Card>
+      </Disclosure>
 
       <Disclosure summary={`Альбом образов · ${kind === 'robot' ? 'МиВиГо' : 'Пушок'}`}>
         <div className="grid grid-cols-3 gap-2 pt-2">

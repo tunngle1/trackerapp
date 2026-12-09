@@ -63,7 +63,7 @@ function shiftMonth(month: string, delta: number) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
-export default function Finance({ onBack }: { onBack: () => void }) {
+export default function Finance({ onBack }: { onBack?: () => void }) {
   const { state, cloud, dispatch } = useStore();
   const finance = state.finance;
   const today = financeToday(finance.timezone);
@@ -134,23 +134,17 @@ export default function Finance({ onBack }: { onBack: () => void }) {
   const totalDaysInMonth = new Date(ymY, ymM, 0).getDate();
 
   return (
-    <section className="finance-screen px-4 pt-5 pb-8 space-y-4">
-      <GhostButton onClick={onBack}>← Назад в настройки</GhostButton>
-
-      <Card className="p-4 space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-2xl font-black text-ink">Мои деньги</h1>
-          <Badge tone="neutral">{currency}</Badge>
-        </div>
-        <p className="text-xs min-[390px]:text-sm text-ink/70 leading-relaxed">
-          Добровольные записи, не банковский баланс. Разные валюты не суммируются, записи не влияют на XP.
-        </p>
-      </Card>
+    <section className="finance-screen px-4 pt-4 pb-6 space-y-3.5">
+      {onBack && <GhostButton onClick={onBack}>← Назад в настройки</GhostButton>}
 
       {!finance.enabled ? (
         <Card className="p-5 space-y-3">
-          <p className="text-sm text-ink/75">
-            Учитывай только цели или добавляй операции, план и обязательные платежи — ежедневное заполнение не требуется.
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-xl font-black text-ink">Мои деньги</h1>
+            <Badge tone="neutral">По желанию</Badge>
+          </div>
+          <p className="text-sm text-ink/70">
+            Учитывай только цели или добавляй операции, план и обязательные платежи. Разные валюты не суммируются, записи не влияют на XP.
           </p>
           <GhostButton className="w-full" onClick={() => commit({ type: 'enable', enabled: true })}>
             Подключить мои деньги
@@ -159,6 +153,11 @@ export default function Finance({ onBack }: { onBack: () => void }) {
       ) : (
         <>
           <Card className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="text-xl font-black text-ink">Мои деньги</h1>
+              <span className="text-xs text-ink/55">Не банк · без XP</span>
+            </div>
+
             <div className="grid grid-cols-[44px_1fr_44px] gap-2 items-end">
               <button
                 type="button"
@@ -192,7 +191,7 @@ export default function Finance({ onBack }: { onBack: () => void }) {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 items-end">
+            <div className="grid grid-cols-2 gap-2.5 items-end">
               <GhostButton onClick={() => { setMonth(currentMonth); setEditing(null); }}>
                 Текущий месяц
               </GhostButton>
@@ -206,10 +205,6 @@ export default function Finance({ onBack }: { onBack: () => void }) {
                 </select>
               </Field>
             </div>
-
-            <Disclosure summary={`Часовой пояс: ${finance.timezone}`}>
-              <TimezoneForm current={finance.timezone} onSave={timezone => commit({ type: 'timezone', timezone })} />
-            </Disclosure>
           </Card>
 
           <SegmentedControl
@@ -231,53 +226,32 @@ export default function Finance({ onBack }: { onBack: () => void }) {
           )}
 
           {tab === 'overview' && !future && (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               {!summary.rows.length ? (
                 <Card className="p-5 text-center text-sm text-ink/70">Записей пока нет.</Card>
               ) : (
-                <>
-                  <div className="grid grid-cols-3 gap-2 max-[340px]:grid-cols-1">
-                    <Card className="p-3 text-center">
-                      <div className="text-[11px] font-semibold text-ink/60">Доходы</div>
-                      <div className="font-black text-sm min-[390px]:text-base text-teal-800 mt-0.5 tabular-nums break-words">
-                        {money(summary.income, currency)}
+                <Card className="p-4">
+                  <dl className="divide-y divide-ink/8">
+                    {(
+                      [
+                        ['Записанные доходы', summary.income, true],
+                        ['Расходы за вычетом возвратов', summary.net, true],
+                        ['Разница записей, не остаток счёта', summary.difference, true],
+                        ['Расходы до возвратов', summary.gross, false],
+                        ['Возвраты в этом месяце', summary.refunds, false],
+                        ['Выделено из имевшихся денег', summary.allocated, false],
+                        ['Чистые пополнения целей', summary.netDeposits, false],
+                      ] as [string, number, boolean][]
+                    ).map(([label, amount, primary]) => (
+                      <div key={label} className="flex flex-wrap justify-between items-baseline gap-2 py-2.5">
+                        <dt className={`text-xs min-[390px]:text-sm ${primary ? 'font-semibold text-ink' : 'text-ink/65'}`}>{label}</dt>
+                        <dd className={`tabular-nums break-words ${primary ? 'font-black text-base text-teal-900' : 'font-semibold text-sm text-ink/80'}`}>
+                          {money(amount, currency)}
+                        </dd>
                       </div>
-                    </Card>
-                    <Card className="p-3 text-center">
-                      <div className="text-[11px] font-semibold text-ink/60">Чистые расходы</div>
-                      <div className="font-black text-sm min-[390px]:text-base text-ink mt-0.5 tabular-nums break-words">
-                        {money(summary.net, currency)}
-                      </div>
-                    </Card>
-                    <Card className="p-3 text-center">
-                      <div className="text-[11px] font-semibold text-ink/60">Разница записей</div>
-                      <div className={`font-black text-sm min-[390px]:text-base mt-0.5 tabular-nums break-words ${summary.difference >= 0 ? 'text-teal-800' : 'text-orange-700'}`}>
-                        {money(summary.difference, currency)}
-                      </div>
-                    </Card>
-                  </div>
-
-                  <Card className="p-4">
-                    <dl className="divide-y divide-ink/10">
-                      {(
-                        [
-                          ['Записанные доходы', summary.income],
-                          ['Расходы до возвратов', summary.gross],
-                          ['Возвраты в этом месяце', summary.refunds],
-                          ['Расходы за вычетом возвратов', summary.net],
-                          ['Разница записей, не остаток счёта', summary.difference],
-                          ['Выделено из имевшихся денег', summary.allocated],
-                          ['Чистые пополнения целей', summary.netDeposits],
-                        ] as [string, number][]
-                      ).map(([label, amount]) => (
-                        <div key={label} className="flex flex-wrap justify-between gap-2 py-2.5">
-                          <dt className="text-xs min-[390px]:text-sm text-ink/75">{label}</dt>
-                          <dd className="font-bold text-sm tabular-nums break-words">{money(amount, currency)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </Card>
-                </>
+                    ))}
+                  </dl>
+                </Card>
               )}
 
               {summary.net < 0 && (
@@ -672,17 +646,22 @@ export default function Finance({ onBack }: { onBack: () => void }) {
             </div>
           )}
 
-          <Card className="p-4 space-y-3">
-            <GhostButton onClick={exportMonth} className="w-full">
-              Экспорт месяца и выбранных операций
-            </GhostButton>
-            <p className="text-xs text-ink/65">
-              Полный экспорт, включая ревизии и удалённые записи, доступен в настройках данных.
-            </p>
-            <GhostButton onClick={() => commit({ type: 'enable', enabled: false })} className="w-full">
-              Скрыть модуль, сохранив записи
-            </GhostButton>
-          </Card>
+          <Disclosure summary="Экспорт и настройки раздела">
+            <div className="space-y-3 pt-2">
+              <Disclosure summary={`Часовой пояс: ${finance.timezone}`}>
+                <TimezoneForm current={finance.timezone} onSave={timezone => commit({ type: 'timezone', timezone })} />
+              </Disclosure>
+              <GhostButton onClick={exportMonth} className="w-full">
+                Экспорт месяца и выбранных операций
+              </GhostButton>
+              <p className="text-xs text-ink/65">
+                Полный экспорт, включая ревизии и удалённые записи, доступен в настройках данных.
+              </p>
+              <GhostButton onClick={() => commit({ type: 'enable', enabled: false })} className="w-full">
+                Скрыть модуль, сохранив записи
+              </GhostButton>
+            </div>
+          </Disclosure>
         </>
       )}
     </section>

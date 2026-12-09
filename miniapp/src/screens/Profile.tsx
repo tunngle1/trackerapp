@@ -6,7 +6,7 @@ const Finance = lazy(() => import('./Finance'));
 import { todayStr, useStore } from '../store';
 import { validLocalDate } from '../schedule';
 import { validZone } from '../onboarding';
-import { botImgs, icons, stageImage } from '../data/assets';
+import { botImgs, stageImage } from '../data/assets';
 import { Badge, Card, Disclosure, GhostButton, InlineConfirm, ModalSheet, PrimaryButton } from '../components/ui';
 import { useTelegram } from '../telegram';
 import type { Habit, Sphere, UserSettings } from '../types';
@@ -472,12 +472,10 @@ export default function Profile() {
         </div>
       </Card>
 
-      <Card className="p-4 min-[390px]:p-5 space-y-3">
-        <div>
-          <div className="font-bold text-ink">Независимые настройки</div>
-          <div className="text-xs text-ink/65 mt-0.5">Реплики, движение и Telegram выключаются отдельно.</div>
-        </div>
-        <div className="space-y-2">
+      <Card className="p-4 space-y-1">
+        <div className="font-bold text-ink px-1">Независимые настройки</div>
+        <div className="text-xs text-ink/60 px-1 pb-2">Реплики, движение и Telegram выключаются отдельно.</div>
+        <div className="divide-y divide-ink/8">
           {SETTING_LABELS.map(s => (
             <button
               key={s.key}
@@ -485,11 +483,11 @@ export default function Profile() {
               role="switch"
               aria-checked={state.settings[s.key]}
               onClick={() => dispatch({ type: 'SET_SETTING', key: s.key, value: !state.settings[s.key] })}
-              className="w-full rounded-2xl border border-ink/10 bg-cream-dark/35 hover:bg-cream-dark/55 p-3 text-left flex items-center justify-between gap-3 transition"
+              className="w-full py-3 px-1 text-left flex items-center justify-between gap-3 transition"
             >
               <span className="min-w-0">
                 <span className="block text-sm font-semibold text-ink">{s.label}</span>
-                <span className="block text-xs text-ink/60">{s.hint}</span>
+                <span className="block text-xs text-ink/55">{s.hint}</span>
               </span>
               <span className={`w-12 h-7 rounded-full p-1 transition shrink-0 ${state.settings[s.key] ? 'bg-teal-700' : 'bg-ink/20'}`}>
                 <span className={`block w-5 h-5 rounded-full bg-white shadow transition ${state.settings[s.key] ? 'translate-x-5' : ''}`} />
@@ -500,15 +498,6 @@ export default function Profile() {
       </Card>
 
       <CloudPanel />
-
-      <Card className="p-4 min-[390px]:p-5 relative overflow-hidden space-y-2">
-        <img src={icons.battery} alt="" className="absolute -right-4 -top-4 w-24 h-24 opacity-15 object-contain pointer-events-none" />
-        <div className="font-bold text-lg text-ink">Полный тестовый доступ</div>
-        <div className="text-sm text-ink/70">
-          Все платные ограничения временно отключены для проверки приложения. Документы и реальная оплата будут подключаться отдельно после согласования.
-        </div>
-        <Badge tone="teal">Тестовый режим включён</Badge>
-      </Card>
 
       <Card className="p-4 min-[390px]:p-5 space-y-3">
         <div className="flex items-center gap-3">

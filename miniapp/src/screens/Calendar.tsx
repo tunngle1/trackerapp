@@ -204,15 +204,19 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
           })}
         </div>
 
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-4 pt-3 border-t border-ink/8 text-[11px] text-ink/70">
-          <Legend color="bg-teal-700" text="M · минимум" />
-          <Legend color="bg-orange-500" text="F · полная цель" />
-          <Legend color="bg-amber-100 border border-amber-300" text="P · ниже минимума" />
-          <Legend color="bg-stone-200" text="S · не было" />
-          <Legend color="bg-violet-100" text="→ · перенос" />
-          <Legend color="bg-ink/8" text="отдых по плану" />
-          <Legend color="bg-white border border-dashed border-ink/35" text="U · нет отметки" />
-          <Legend color="bg-sky-100" text="пауза" />
+        <div className="mt-3 pt-2 border-t border-ink/8">
+          <Disclosure summary="Обозначения цветов" className="!border-0 !bg-transparent">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-1 text-[11px] text-ink/70">
+              <Legend color="bg-teal-700" text="M · минимум" />
+              <Legend color="bg-orange-500" text="F · полная цель" />
+              <Legend color="bg-amber-100 border border-amber-300" text="P · ниже минимума" />
+              <Legend color="bg-stone-200" text="S · не было" />
+              <Legend color="bg-violet-100" text="→ · перенос" />
+              <Legend color="bg-ink/8" text="отдых по плану" />
+              <Legend color="bg-white border border-dashed border-ink/35" text="U · нет отметки" />
+              <Legend color="bg-sky-100" text="пауза" />
+            </div>
+          </Disclosure>
         </div>
       </Card>
 

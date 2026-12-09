@@ -10,50 +10,45 @@ export default function DailyReflection() {
   const [gratitude, setGratitude] = useState(saved?.gratitude ?? '');
   const [contribution, setContribution] = useState(saved?.contribution ?? '');
   const hasSaved = Boolean(saved?.gratitude || saved?.contribution);
-  const [open, setOpen] = useState(hasSaved);
+  const [open, setOpen] = useState(false);
   if (!state.settings.reflections) return null;
 
   return (
-    <Card className="p-4 animate-fade-up">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="font-bold text-ink">Заметки дня</div>
-            {hasSaved ? <Badge tone="teal">Заполнено</Badge> : <Badge tone="neutral">По желанию</Badge>}
-          </div>
-          <div className="text-xs text-ink/65 mt-1">
-            Благодарность себе и вклад для других. Не влияет на XP и остаётся только у тебя.
-          </div>
+    <Card className="p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="font-bold text-sm text-ink whitespace-nowrap">Заметки дня</span>
+          <Badge tone={hasSaved ? 'teal' : 'neutral'} className="whitespace-nowrap">{hasSaved ? 'Заполнено' : 'По желанию'}</Badge>
         </div>
         <button
           type="button"
           onClick={() => setOpen(v => !v)}
-          className="min-h-9 rounded-xl px-2.5 text-sm font-bold text-teal-800 hover:bg-teal-50 shrink-0"
+          className="min-h-9 rounded-xl px-3 text-xs font-bold text-teal-800 hover:bg-teal-50 shrink-0"
         >
           {open ? 'Скрыть' : 'Открыть'}
         </button>
       </div>
       {open && (
-        <div className="mt-4 space-y-3 pt-3 border-t border-ink/8">
+        <div className="mt-3 space-y-3 pt-3 border-t border-ink/8">
           <label className="block">
-            <span className="text-sm font-semibold text-ink/85">{questions.gratitude}</span>
+            <span className="text-xs font-semibold text-ink/80">{questions.gratitude}</span>
             <textarea
               value={gratitude}
               onChange={e => setGratitude(e.target.value)}
               rows={2}
               maxLength={4000}
-              className="mt-1.5 w-full rounded-2xl border border-ink/15 bg-white p-3 text-sm outline-none focus:border-teal-700"
+              className="mt-1 w-full rounded-xl border border-ink/15 bg-white p-2.5 text-sm outline-none focus:border-teal-700"
               placeholder="Можно оставить пустым"
             />
           </label>
           <label className="block">
-            <span className="text-sm font-semibold text-ink/85">{questions.contribution}</span>
+            <span className="text-xs font-semibold text-ink/80">{questions.contribution}</span>
             <textarea
               value={contribution}
               onChange={e => setContribution(e.target.value)}
               rows={2}
               maxLength={4000}
-              className="mt-1.5 w-full rounded-2xl border border-ink/15 bg-white p-3 text-sm outline-none focus:border-teal-700"
+              className="mt-1 w-full rounded-xl border border-ink/15 bg-white p-2.5 text-sm outline-none focus:border-teal-700"
               placeholder="Можно оставить пустым"
             />
           </label>

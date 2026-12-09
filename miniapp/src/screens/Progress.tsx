@@ -1,7 +1,7 @@
 import { useStore, currentWeekBounds, planStats } from '../store';
 import { intervalStats, localInsights } from '../analytics';
 import { Badge, Card, ProgressBar } from '../components/ui';
-import { icons, scenes, stageImage } from '../data/assets';
+import { scenes, stageImage } from '../data/assets';
 
 function previousPeriod(from: string, days: number) {
   const start = new Date(from);
@@ -169,20 +169,6 @@ export default function Progress() {
           </p>
         )}
       </Card>
-
-      <div className="grid grid-cols-3 gap-2 min-[390px]:gap-3">
-        {[
-          { icon: icons.gear, v: state.xp, l: 'XP' },
-          { icon: icons.chip, v: state.coins, l: 'монет' },
-          { icon: icons.battery, v: `${state.energy}/3`, l: 'энергия' },
-        ].map(s => (
-          <Card key={s.l} className="p-3 flex flex-col items-center">
-            <img src={s.icon} alt="" className="w-8 h-8 object-contain" />
-            <div className="text-xl font-black mt-1 tabular-nums">{s.v}</div>
-            <div className="text-xs text-ink/55">{s.l}</div>
-          </Card>
-        ))}
-      </div>
 
       <Card className="p-4 space-y-2.5">
         <div className="font-bold text-ink">Наблюдения по записям</div>
