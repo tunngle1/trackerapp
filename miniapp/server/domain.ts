@@ -3,6 +3,7 @@ import { defaultState, migrateState, reducer, isScheduled, statusForValue, check
 import { validLocalDate, planAt } from '../src/schedule';
 import { validZone } from '../src/onboarding';
 import { validateFinance } from '../src/finance';
+import { validateGoal, validateInstruction, validateLifeEvent, validateWish, type Goal, type LifeEvent, type PersonalInstruction, type Wish } from '../src/goals';
 import type { AppState, Habit } from '../src/types';
 
 export class ApiError extends Error {
@@ -82,6 +83,12 @@ function financeWire(value: unknown, state: AppState) {
     }
     case 'allocate': shape(c.allocation, ['id', 'transactionId', 'commitmentId'], ['amount']); break;
     case 'removeAllocation': text(c.id, 100, false); break;
+    case 'purchase': {
+      const p = shape(c.purchase, ['id', 'name', 'currency', 'status', 'goalId', 'note', 'updatedAt'], []);
+      if (p.amount !== null) finite(p.amount);
+      break;
+    }
+    case 'deletePurchase': text(c.id, 100, false); break;
     case 'reflection': text(c.month, 7, false); text(c.text, 4000); break;
     default: fail('Неизвестная финансовая операция.');
   }
@@ -133,6 +140,39 @@ export function applyAction(state: AppState, input: unknown): AppState {
       if (!['characterReplies', 'animations', 'telegramMessages', 'reflections', 'analytics'].includes(String(a.key))) fail('Неизвестная настройка.');
       bool(a.value); break;
     case 'PAUSE': if (a.habitId !== undefined) text(a.habitId, 100, false); if (a.until !== null) validDate(a.until); break;
+    case 'PAUSE_RANGE': if (a.habitId !== undefined) text(a.habitId, 100, false); validDate(a.from); validDate(a.to); break;
+    case 'SAVE_WISH': {
+      const err = validateWish(record(a.wish) as unknown as Wish);
+      if (err) fail(err);
+      break;
+    }
+    case 'DELETE_WISH': text(a.id, 100, false); break;
+    case 'SAVE_GOAL': {
+      const err = validateGoal(record(a.goal) as unknown as Goal);
+      if (err) fail(err);
+      break;
+    }
+    case 'DELETE_GOAL': text(a.id, 100, false); break;
+    case 'TOGGLE_GOAL_STEP':
+      text(a.goalId, 100, false); text(a.stepId, 100, false);
+      if (a.kind !== 'milestone' && a.kind !== 'action') fail('Некорректный тип шага.');
+      break;
+    case 'UPDATE_GOAL_ACTUAL':
+      text(a.goalId, 100, false);
+      if (typeof a.actual !== 'number' || !Number.isFinite(a.actual)) fail('Нужно числовое значение факта.');
+      break;
+    case 'SAVE_LIFE_EVENT': {
+      const err = validateLifeEvent(record(a.event) as unknown as LifeEvent);
+      if (err) fail(err);
+      break;
+    }
+    case 'DELETE_LIFE_EVENT': text(a.id, 100, false); break;
+    case 'SAVE_INSTRUCTION': {
+      const err = validateInstruction(record(a.instruction) as unknown as PersonalInstruction);
+      if (err) fail(err);
+      break;
+    }
+    case 'DELETE_INSTRUCTION': text(a.id, 100, false); break;
     case 'FINANCE': financeWire(a.command, state); break;
     case 'READ_LETTER': case 'DISMISS_HELP': case 'RESET': case 'EVENING_OUTING': break;
     default: fail('Операция не разрешена сервером.');
@@ -178,6 +218,11 @@ export function importState(input: unknown): AppState {
     for (const t of state.finance.transactions) financeWire({ type: 'transaction', transaction: { ...t, revision: t.revision + 1 } }, state);
     for (const p of Object.values(state.finance.plans)) financeWire({ type: 'plan', plan: { ...p, revision: p.revision + 1 } }, state);
     for (const c of state.finance.commitments) financeWire({ type: 'commitment', commitment: { ...c, revision: c.revision + 1 } }, state);
+    for (const p of state.finance.purchases ?? []) financeWire({ type: 'purchase', purchase: p }, state);
+    for (const w of state.wishes ?? []) { const err = validateWish(w); if (err) fail(err); }
+    for (const g of state.goals ?? []) { const err = validateGoal(g); if (err) fail(err); }
+    for (const e of state.lifeEvents ?? []) { const err = validateLifeEvent(e); if (err) fail(err); }
+    for (const i of state.instructions ?? []) { const err = validateInstruction(i); if (err) fail(err); }
   } catch { return fail('Проверь финансовые записи перед импортом. Локальные данные не изменены.'); }
   const days = creditedDates(state).size;
   return { ...state, xp: days * 10, coins: days, pro: true, lastResultMessage: null };

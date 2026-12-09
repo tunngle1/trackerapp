@@ -1,4 +1,5 @@
 import type { FinanceState } from './finance';
+import type { Goal, LifeEvent, PersonalInstruction, Wish } from './goals';
 import type { PauseRange, PlanSnapshot } from './schedule';
 
 export type CharacterKind = 'robot' | 'cat';
@@ -102,6 +103,10 @@ export interface AppState {
   /** habitId → локальная дата → предыдущие версии отметок. */
   entryRevisions: Record<string, Record<string, DayEntry[]>>;
   finance: FinanceState;
+  wishes: Wish[];
+  goals: Goal[];
+  lifeEvents: LifeEvent[];
+  instructions: PersonalInstruction[];
   reflections: Record<string, ReflectionEntry>;
   /** "habitId:YYYY-MM-DD" → дата, на которую перенесено обязательство. */
   transfers: Record<string, string>;

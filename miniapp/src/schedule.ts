@@ -35,3 +35,14 @@ export function validLocalDate(value: string): boolean {
   const date = new Date(y, m - 1, d);
   return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d;
 }
+
+export function nextScheduledDate(habit: Habit, fromDate: string, globalPause?: PauseRange | null, transfers?: Record<string, string>, maxLookaheadDays = 31): string | null {
+  if (!validLocalDate(fromDate)) return null;
+  const [y, m, d] = fromDate.split('-').map(Number);
+  for (let offset = 1; offset <= maxLookaheadDays; offset++) {
+    const dt = new Date(y, m - 1, d + offset);
+    const candidate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    if (scheduledOn(habit, candidate, globalPause, transfers)) return candidate;
+  }
+  return null;
+}

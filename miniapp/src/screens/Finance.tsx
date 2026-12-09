@@ -1,25 +1,62 @@
 import { cloneElement, useId, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { useStore } from '../store';
-import { GhostButton } from '../components/ui';
+import { Badge, Card, Disclosure, GhostButton, InlineConfirm, PrimaryButton, ProgressBar, SegmentedControl } from '../components/ui';
 import { downloadJson } from '../export';
 import {
-  CURRENCIES, TRANSACTION_LABELS, categoryNet, commitmentPaid, financeToday, goalBalance, money,
+  CURRENCIES, PURCHASE_STATUS_LABELS, TRANSACTION_LABELS, categoryNet, commitmentPaid, financeToday, goalBalance, money,
   monthSummary, parseMoney, planKey, validateFinance,
-  type Commitment, type Currency, type FinanceCommand, type FinanceGoal, type FinanceState, type MonthPlan, type Transaction, type TransactionKind,
+  type Commitment, type Currency, type FinanceCommand, type FinanceGoal, type FinancePurchase, type FinanceState, type MonthPlan, type PurchaseStatus, type Transaction, type TransactionKind,
 } from '../finance';
 
-const TABS = { overview: 'Обзор', operations: 'Операции', plan: 'План', goals: 'Цели' };
-const amountText = (value: number | null | undefined) => value == null ? '' : String(value / 100);
+const TABS = [
+  { id: 'overview' as const, label: 'Обзор' },
+  { id: 'operations' as const, label: 'Операции' },
+  { id: 'plan' as const, label: 'План' },
+  { id: 'goals' as const, label: 'Цели' },
+];
+
+const KIND_HINTS: Record<TransactionKind, string> = {
+  income: 'Увеличивает записанный доход месяца.',
+  expense: 'Увеличивает расходы месяца. Можно связать с обязательным платежом.',
+  refund: 'Уменьшает чистые расходы в дату фактического возврата.',
+  transfer: 'Перевод между своими счетами не влияет на доход и расход.',
+  allocation: 'Выделение уже имеющихся денег на цель — не считается новым доходом.',
+  deposit: 'Реальное пополнение цели за период.',
+  withdrawal: 'Снятие средств с цели.',
+  reallocation: 'Перенос между целями не меняет общий накопленный остаток.',
+  goal_purchase: 'Создаёт один расход и одновременно списывает выделенные средства цели.',
+  loan: 'Полученный заём не считается доходом.',
+  repayment: 'Погашение тела долга учитывается отдельно; проценты и комиссии — как расход.',
+};
+
+const amountText = (value: number | null | undefined) => (value == null ? '' : String(value / 100));
 const id = () => crypto.randomUUID();
-const fieldClass = 'mt-1 block w-full min-w-0 min-h-11 rounded-xl border border-ink/20 bg-white px-3 py-2 text-base';
+const fieldClass = 'mt-1 block w-full min-w-0 min-h-11 rounded-xl border border-ink/20 bg-white px-3 py-2 text-base font-normal';
+
 function Field({ label, children }: { label: string; children: ReactElement<{ id?: string }> }) {
   const fieldId = useId();
-  return <div className="min-w-0"><label htmlFor={fieldId} className="block text-sm font-semibold text-ink/80">{label}</label>{cloneElement(children, { id: fieldId })}</div>;
+  return (
+    <div className="min-w-0">
+      <label htmlFor={fieldId} className="block text-sm font-semibold text-ink/85">
+        {label}
+      </label>
+      {cloneElement(children, { id: fieldId })}
+    </div>
+  );
 }
+
 function Submit({ children }: { children: ReactNode }) {
-  return <button type="submit" className="min-h-12 w-full rounded-2xl bg-teal-700 px-4 py-3 font-bold text-white">{children}</button>;
+  return (
+    <button type="submit" className="min-h-12 w-full rounded-2xl bg-teal-700 hover:bg-teal-800 px-4 py-3 font-bold text-white transition">
+      {children}
+    </button>
+  );
 }
-function ErrorText({ text }: { text: string }) { return text ? <p role="alert" className="text-sm text-red-700">{text}</p> : null; }
+
+function ErrorText({ text }: { text: string }) {
+  return text ? <p role="alert" className="text-sm text-red-700 font-semibold">{text}</p> : null;
+}
+
 function shiftMonth(month: string, delta: number) {
   const [y, m] = month.split('-').map(Number);
   const date = new Date(y, m - 1 + delta, 1);
@@ -27,117 +64,667 @@ function shiftMonth(month: string, delta: number) {
 }
 
 export default function Finance({ onBack }: { onBack: () => void }) {
-  const { state, dispatch } = useStore();
+  const { state, cloud, dispatch } = useStore();
   const finance = state.finance;
   const today = financeToday(finance.timezone);
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const currentMonth = today.slice(0, 7);
+  const [month, setMonth] = useState(currentMonth);
   const [currency, setCurrency] = useState<Currency>('RUB');
-  const [tab, setTab] = useState<keyof typeof TABS>('overview');
+  const [tab, setTab] = useState<'overview' | 'operations' | 'plan' | 'goals'>('overview');
   const [editing, setEditing] = useState<Transaction | 'new' | null>(null);
+  const [prefillPurchase, setPrefillPurchase] = useState<FinancePurchase | null>(null);
   const [kindFilter, setKindFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [message, setMessage] = useState('');
+
   const summary = monthSummary(finance, month, currency);
   const plan = finance.plans[planKey(month, currency)];
-  const future = month > today.slice(0, 7);
+  const future = month > currentMonth;
+  const isCurrentIncomplete = month === currentMonth;
+
   const commit = (command: FinanceCommand): boolean => {
     const error = validateFinance(finance, command);
-    setMessage(error ?? 'Сохранено на этом устройстве.');
+    setMessage(error ?? (cloud.phase === 'connected' ? 'Сохранено (ожидает синхронизации).' : 'Сохранено на этом устройстве.'));
     if (error) return false;
     dispatch({ type: 'FINANCE', command });
     return true;
   };
-  const rows = summary.rows.filter(t => (!kindFilter || t.kind === kindFilter) && (!categoryFilter || t.categoryId === categoryFilter) && (!from || t.date >= from) && (!to || t.date <= to)).sort((a, b) => b.date.localeCompare(a.date));
-  const commitments = finance.commitments.filter(c => c.dueDate.startsWith(`${month}-`) && c.currency === currency).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const exportMonth = () => downloadJson(`mewego-finance-${month}-${currency}.json`, {
-    version: 1, timezone: finance.timezone, month, currency, filters: { fromInclusive: from || `${month}-01`, toInclusive: to || null, endExclusive: to ? null : shiftMonth(month, 1) + '-01', type: kindFilter || null, categoryId: categoryFilter || null },
-    transactions: rows, transactionRevisions: finance.transactionRevisions.filter(t => rows.some(r => r.id === t.id)),
-    goals: finance.goals.filter(g => g.currency === currency).map(g => ({ ...g, recordedBalance: goalBalance(finance, g.id) })),
-    plan, planRevisions: finance.planRevisions.filter(p => p.month === month && p.currency === currency), commitments,
-    allocations: finance.allocations.filter(a => rows.some(t => t.id === a.transactionId)),
-  });
 
-  return <section className="finance-screen px-4 pt-6 pb-8 space-y-5">
-    <GhostButton onClick={onBack}>Назад в настройки</GhostButton>
-    <header><h1 className="text-2xl font-black">Мои деньги</h1><p className="mt-2 text-sm text-ink/70">Добровольные записи, не банковский баланс. Данные хранятся только на этом устройстве и не влияют на XP.</p></header>
-    {!finance.enabled ? <div className="space-y-3"><p>Учитывай только цели или добавляй операции и план — ежедневное заполнение не требуется.</p><GhostButton onClick={() => commit({ type: 'enable', enabled: true })}>Подключить мои деньги</GhostButton></div> : <>
-      <div className="grid grid-cols-[44px_1fr_44px] gap-2 items-end">
-        <button aria-label="Предыдущий месяц" className="min-h-11 rounded-xl border border-ink/20" onClick={() => { setMonth(shiftMonth(month, -1)); setEditing(null); }}>‹</button>
-        <Field label="Месяц"><input aria-label="Месяц" className={fieldClass} type="month" value={month} onChange={e => { if (e.target.value) { setMonth(e.target.value); setEditing(null); } }} /></Field>
-        <button aria-label="Следующий месяц" className="min-h-11 rounded-xl border border-ink/20" onClick={() => { setMonth(shiftMonth(month, 1)); setEditing(null); }}>›</button>
-      </div>
-      <div className="grid grid-cols-2 gap-3 items-end"><GhostButton onClick={() => { setMonth(today.slice(0, 7)); setEditing(null); }}>Текущий месяц</GhostButton><Field label="Валюта"><select className={fieldClass} value={currency} onChange={e => { setCurrency(e.target.value as Currency); setEditing(null); }}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></Field></div>
-      <details><summary className="min-h-11 cursor-pointer py-3 text-sm">Часовой пояс: {finance.timezone}</summary><TimezoneForm current={finance.timezone} onSave={timezone => commit({ type: 'timezone', timezone })} /></details>
-      <div className="grid grid-cols-2 min-[390px]:grid-cols-4 gap-1" role="group" aria-label="Раздел финансов">{Object.entries(TABS).map(([key, label]) => <button key={key} aria-pressed={tab === key} onClick={() => { setTab(key as keyof typeof TABS); setEditing(null); }} className={`min-h-11 rounded-xl px-2 py-2 text-sm font-bold ${tab === key ? 'bg-teal-700 text-white' : 'bg-white border border-ink/15'}`}>{label}</button>)}</div>
-      {future && <p className="text-sm text-ink/70">Будущий месяц: доступен только план, фактов ещё нет.</p>}
-      <p role="status" className="text-sm text-teal-800">{message}</p>
-      {tab === 'overview' && !future && <>
-        {!summary.rows.length ? <p className="py-5 text-ink/70">Записей пока нет.</p> : <dl className="divide-y divide-ink/10">
-          {([['Записанные доходы', summary.income], ['Расходы до возвратов', summary.gross], ['Возвраты в этом месяце', summary.refunds], ['Расходы за вычетом возвратов', summary.net], ['Разница записей, не остаток счёта', summary.difference], ['Выделено из имевшихся денег', summary.allocated], ['Чистые пополнения целей', summary.netDeposits]] as [string, number][]).map(([label, amount]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-sm text-ink/80">{label}</dt><dd className="font-bold break-words">{money(amount, currency)}</dd></div>)}
-        </dl>}
-        {summary.net < 0 && <p className="text-sm">Возвраты за этот месяц превышают расходы. Покупки могли быть записаны раньше.</p>}
-        <h2 className="text-lg font-bold">План рядом с фактом</h2>
-        <p className="text-sm">Доход: план {plan?.income == null ? 'не задан' : money(plan.income, currency)} · записано {summary.rows.length ? money(summary.income, currency) : 'нет записей'}.</p>
-        <p className="text-sm">Расходы: план {summary.limit === null ? 'не задан' : money(summary.limit, currency)} · факт {summary.rows.length ? money(summary.net, currency) : 'нет записей'}.</p>
-        {summary.remaining !== null && summary.rows.length > 0 && <p className="text-sm">{summary.remaining < 0 ? 'Превышение выбранного лимита, не долг' : 'Остаток выбранного лимита'}: {money(Math.abs(summary.remaining), currency)}{summary.percent !== null && ` · ${(summary.percent * 100).toFixed(1)}% плана`}.</p>}
-        <ul className="space-y-2 text-sm">{Object.entries(plan?.limits ?? {}).map(([categoryId, limit]) => <li key={categoryId}>{finance.categories.find(c => c.id === categoryId)?.name ?? 'Архивная категория'}: план {money(limit, currency)} · факт {money(categoryNet(finance, month, currency, categoryId), currency)}</li>)}</ul>
-        {Object.entries(plan?.goalTargets ?? {}).map(([goalId, target]) => <p key={goalId} className="text-sm">{finance.goals.find(g => g.id === goalId)?.name ?? 'Цель'}: план пополнения {money(target, currency)} · чистые пополнения {money(summary.rows.filter(t => t.goalId === goalId && ['deposit', 'withdrawal', 'goal_purchase'].includes(t.kind)).reduce((sum, t) => sum + (t.kind === 'deposit' ? t.amount : -t.amount), 0), currency)}. Выделение имевшихся денег и переносы не входят.</p>)}
-        <h2 className="text-lg font-bold">Сравнение с прошлым месяцем</h2>
-        {(() => { const prevMonth = shiftMonth(month, -1); const prev = monthSummary(finance, prevMonth, currency); if (!prev.rows.length) return <p className="text-sm text-ink/70">За {prevMonth} записей нет — сравнивать не с чем.</p>;
-          const delta = (now: number, before: number) => { const d = now - before; return d === 0 ? 'без изменений' : `${d > 0 ? '+' : '−'}${money(Math.abs(d), currency)}`; };
-          return <dl className="divide-y divide-ink/10">
-            <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-sm text-ink/80">Доходы: {prevMonth} → {month}</dt><dd className="font-bold break-words">{money(prev.income, currency)} → {money(summary.income, currency)} ({delta(summary.income, prev.income)})</dd></div>
-            <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-sm text-ink/80">Расходы за вычетом возвратов</dt><dd className="font-bold break-words">{money(prev.net, currency)} → {money(summary.net, currency)} ({delta(summary.net, prev.net)})</dd></div>
-            <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-sm text-ink/80">Разница записей</dt><dd className="font-bold break-words">{money(prev.difference, currency)} → {money(summary.difference, currency)} ({delta(summary.difference, prev.difference)})</dd></div>
-            <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-sm text-ink/80">Чистые пополнения целей</dt><dd className="font-bold break-words">{money(prev.netDeposits, currency)} → {money(summary.netDeposits, currency)} ({delta(summary.netDeposits, prev.netDeposits)})</dd></div>
-          </dl>;
-        })()}
-        <h2 className="text-lg font-bold">Плановые платежи</h2>
-        {!commitments.length && <p className="text-sm">На этот месяц платежи не запланированы.</p>}
-        {commitments.map(c => <CommitmentRow key={c.id} finance={finance} commitment={c} />)}
-        {summary.rows.length > 0 && <ReflectionForm key={month} initial={finance.reflections[month] ?? ''} onSave={text => commit({ type: 'reflection', month, text })} />}
-      </>}
-      {tab === 'operations' && !future && <>
-        <GhostButton onClick={() => setEditing('new')}>Добавить операцию</GhostButton>
-        {editing && <TransactionForm key={editing === 'new' ? 'new' : editing.id} finance={finance} initial={editing === 'new' ? undefined : editing} month={month} currency={currency} onCancel={() => setEditing(null)} onSave={transaction => { if (commit({ type: 'transaction', transaction })) setEditing(null); }} />}
-        <details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Фильтры</summary><div className="space-y-3">
-          <Field label="Тип"><select className={fieldClass} value={kindFilter} onChange={e => setKindFilter(e.target.value)}><option value="">Все типы</option>{Object.entries(TRANSACTION_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-          <Field label="Категория"><select className={fieldClass} value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}><option value="">Все категории</option>{finance.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-          <div className="grid grid-cols-1 min-[390px]:grid-cols-2 gap-2"><Field label="С даты"><input className={fieldClass} type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field><Field label="По дату включительно"><input className={fieldClass} type="date" value={to} onChange={e => setTo(e.target.value)} /></Field></div>
-        </div></details>
-        {!rows.length && <p>Записей пока нет.</p>}
-        <ul className="divide-y divide-ink/15">{rows.map(t => <li key={t.id} className="py-4 space-y-2">
-          <div className="flex flex-wrap justify-between gap-2"><b>{TRANSACTION_LABELS[t.kind]}</b><b>{money(t.amount, t.currency)}</b></div>
-          <p className="text-sm text-ink/70">{t.date} · {finance.categories.find(c => c.id === t.categoryId)?.name ?? 'Без категории'} · версия {t.revision}</p>
-          {t.note && <p className="break-words text-sm">{t.note}</p>}
-          <div className="flex flex-wrap gap-2"><GhostButton onClick={() => setEditing(t)}>Изменить</GhostButton><GhostButton onClick={() => { if (confirm('Удалить эту операцию? Итоги будут пересчитаны, прежняя версия сохранится в истории.')) commit({ type: 'transaction', transaction: { ...t, deleted: true, revision: t.revision + 1, updatedAt: new Date().toISOString() } }); }}>Удалить</GhostButton></div>
-          <details><summary className="min-h-11 cursor-pointer py-3 text-sm">История операции</summary>{finance.transactionRevisions.filter(r => r.id === t.id).map(r => <p className="text-sm" key={r.revision}>v{r.revision} · {r.date} · {TRANSACTION_LABELS[r.kind]} · {money(r.amount, r.currency)} · {r.note}</p>)}<p className="text-sm">Текущая версия: {t.revision}</p></details>
-        </li>)}</ul>
-        <details><summary className="min-h-11 cursor-pointer py-3">Удалённые операции</summary>{finance.transactions.filter(t => t.deleted && t.date.startsWith(month) && t.currency === currency).map(t => <div key={t.id} className="py-2 text-sm">{t.date} · {TRANSACTION_LABELS[t.kind]} · {money(t.amount, currency)} · удалена в v{t.revision}<details><summary className="min-h-11 py-3">Прежние версии</summary>{finance.transactionRevisions.filter(r => r.id === t.id).map(r => <p key={r.revision}>v{r.revision} · {r.date} · {money(r.amount, r.currency)} · {r.note}</p>)}</details></div>)}</details>
-      </>}
-      {tab === 'plan' && <>
-        <PlanForm key={`${month}:${currency}:${plan?.revision ?? 0}`} finance={finance} month={month} currency={currency} onSave={p => commit({ type: 'plan', plan: p })} />
-        <h2 className="text-lg font-bold">Обязательные платежи</h2><p className="text-sm text-ink/70">Дата срока не подтверждает оплату или долг. Факт связан только с записанным расходом.</p>
-        {commitments.map(c => <div key={c.id} className="border-b border-ink/15 pb-4 space-y-2"><CommitmentRow finance={finance} commitment={c} /><details><summary className="min-h-11 cursor-pointer py-3">Изменить или распределить оплату</summary><CommitmentForm key={c.revision} initial={c} month={month} currency={currency} onSave={commitment => commit({ type: 'commitment', commitment })} />{!future && <AllocationForm finance={finance} commitment={c} onSave={command => commit(command)} />}</details></div>)}
-        <details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Добавить плановый платёж</summary><CommitmentForm month={month} currency={currency} onSave={commitment => commit({ type: 'commitment', commitment })} /></details>
-        <CategoryEditor finance={finance} onSave={command => commit(command)} />
-      </>}
-      {tab === 'goals' && !future && <>
-        <p className="text-sm text-ink/70">Выделение имеющихся денег — не новый доход. Перенос между целями не увеличивает общий остаток.</p>
-        {finance.goals.filter(g => g.currency === currency).map(g => <div key={g.id} className="border-b border-ink/15 py-4 space-y-2"><h2 className="font-bold break-words">{g.name}{g.archived && ' · архив'}</h2><p>{money(goalBalance(finance, g.id), currency)} из {money(g.target, currency)}</p><p className="text-sm text-ink/70">Выделено по всем записям, не баланс банка.</p><details><summary className="min-h-11 cursor-pointer py-3 text-sm">Изменить цель</summary><GoalForm initial={g} currency={currency} onSave={goal => commit({ type: 'goal', goal })} /></details></div>)}
-        <details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Добавить цель</summary><GoalForm currency={currency} onSave={goal => commit({ type: 'goal', goal })} /></details>
-      </>}
-      <div className="border-t border-ink/15 pt-4 space-y-3"><GhostButton onClick={exportMonth}>Экспорт месяца и выбранных операций</GhostButton><p className="text-sm text-ink/70">Полный экспорт, включая ревизии и удалённые записи, доступен в настройках данных.</p><GhostButton onClick={() => commit({ type: 'enable', enabled: false })}>Скрыть модуль, сохранив записи</GhostButton></div>
-    </>}
-  </section>;
+  const rows = summary.rows
+    .filter(
+      t =>
+        (!kindFilter || t.kind === kindFilter) &&
+        (!categoryFilter || t.categoryId === categoryFilter) &&
+        (!from || t.date >= from) &&
+        (!to || t.date <= to),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const commitments = finance.commitments
+    .filter(c => c.dueDate.startsWith(`${month}-`) && c.currency === currency)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  const exportMonth = () =>
+    downloadJson(`mewego-finance-${month}-${currency}.json`, {
+      version: 1,
+      timezone: finance.timezone,
+      month,
+      currency,
+      filters: {
+        fromInclusive: from || `${month}-01`,
+        toInclusive: to || null,
+        endExclusive: to ? null : `${shiftMonth(month, 1)}-01`,
+        type: kindFilter || null,
+        categoryId: categoryFilter || null,
+      },
+      transactions: rows,
+      transactionRevisions: finance.transactionRevisions.filter(t => rows.some(r => r.id === t.id)),
+      goals: finance.goals.filter(g => g.currency === currency).map(g => ({ ...g, recordedBalance: goalBalance(finance, g.id) })),
+      plan,
+      planRevisions: finance.planRevisions.filter(p => p.month === month && p.currency === currency),
+      commitments,
+      allocations: finance.allocations.filter(a => rows.some(t => t.id === a.transactionId)),
+      purchases: finance.purchases.filter(p => p.currency === currency),
+    });
+
+  const elapsedDay = Number(today.slice(8, 10));
+  const [ymY, ymM] = month.split('-').map(Number);
+  const totalDaysInMonth = new Date(ymY, ymM, 0).getDate();
+
+  return (
+    <section className="finance-screen px-4 pt-5 pb-8 space-y-4">
+      <GhostButton onClick={onBack}>← Назад в настройки</GhostButton>
+
+      <Card className="p-4 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-black text-ink">Мои деньги</h1>
+          <Badge tone="neutral">{currency}</Badge>
+        </div>
+        <p className="text-xs min-[390px]:text-sm text-ink/70 leading-relaxed">
+          Добровольные записи, не банковский баланс. Разные валюты не суммируются, записи не влияют на XP.
+        </p>
+      </Card>
+
+      {!finance.enabled ? (
+        <Card className="p-5 space-y-3">
+          <p className="text-sm text-ink/75">
+            Учитывай только цели или добавляй операции, план и обязательные платежи — ежедневное заполнение не требуется.
+          </p>
+          <GhostButton className="w-full" onClick={() => commit({ type: 'enable', enabled: true })}>
+            Подключить мои деньги
+          </GhostButton>
+        </Card>
+      ) : (
+        <>
+          <Card className="p-4 space-y-3">
+            <div className="grid grid-cols-[44px_1fr_44px] gap-2 items-end">
+              <button
+                type="button"
+                aria-label="Предыдущий месяц"
+                className="min-h-11 rounded-xl border border-ink/20 bg-white font-black"
+                onClick={() => { setMonth(shiftMonth(month, -1)); setEditing(null); }}
+              >
+                ‹
+              </button>
+              <Field label="Месяц">
+                <input
+                  aria-label="Месяц"
+                  className={fieldClass}
+                  type="month"
+                  value={month}
+                  onChange={e => {
+                    if (e.target.value) {
+                      setMonth(e.target.value);
+                      setEditing(null);
+                    }
+                  }}
+                />
+              </Field>
+              <button
+                type="button"
+                aria-label="Следующий месяц"
+                className="min-h-11 rounded-xl border border-ink/20 bg-white font-black"
+                onClick={() => { setMonth(shiftMonth(month, 1)); setEditing(null); }}
+              >
+                ›
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 items-end">
+              <GhostButton onClick={() => { setMonth(currentMonth); setEditing(null); }}>
+                Текущий месяц
+              </GhostButton>
+              <Field label="Валюта">
+                <select
+                  className={fieldClass}
+                  value={currency}
+                  onChange={e => { setCurrency(e.target.value as Currency); setEditing(null); }}
+                >
+                  {CURRENCIES.map(c => <option key={c}>{c}</option>)}
+                </select>
+              </Field>
+            </div>
+
+            <Disclosure summary={`Часовой пояс: ${finance.timezone}`}>
+              <TimezoneForm current={finance.timezone} onSave={timezone => commit({ type: 'timezone', timezone })} />
+            </Disclosure>
+          </Card>
+
+          <SegmentedControl
+            ariaLabel="Раздел финансов"
+            options={TABS}
+            value={tab}
+            onChange={v => { setTab(v); setEditing(null); }}
+          />
+
+          {future && (
+            <Card className="p-3.5 bg-amber-50 border-amber-200 text-sm text-amber-950">
+              Будущий месяц: доступен только план, фактических операций ещё нет.
+            </Card>
+          )}
+          {message && (
+            <p role="status" className="text-sm font-semibold text-teal-800 px-1">
+              {message}
+            </p>
+          )}
+
+          {tab === 'overview' && !future && (
+            <div className="space-y-4">
+              {!summary.rows.length ? (
+                <Card className="p-5 text-center text-sm text-ink/70">Записей пока нет.</Card>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-2 max-[340px]:grid-cols-1">
+                    <Card className="p-3 text-center">
+                      <div className="text-[11px] font-semibold text-ink/60">Доходы</div>
+                      <div className="font-black text-sm min-[390px]:text-base text-teal-800 mt-0.5 tabular-nums break-words">
+                        {money(summary.income, currency)}
+                      </div>
+                    </Card>
+                    <Card className="p-3 text-center">
+                      <div className="text-[11px] font-semibold text-ink/60">Чистые расходы</div>
+                      <div className="font-black text-sm min-[390px]:text-base text-ink mt-0.5 tabular-nums break-words">
+                        {money(summary.net, currency)}
+                      </div>
+                    </Card>
+                    <Card className="p-3 text-center">
+                      <div className="text-[11px] font-semibold text-ink/60">Разница записей</div>
+                      <div className={`font-black text-sm min-[390px]:text-base mt-0.5 tabular-nums break-words ${summary.difference >= 0 ? 'text-teal-800' : 'text-orange-700'}`}>
+                        {money(summary.difference, currency)}
+                      </div>
+                    </Card>
+                  </div>
+
+                  <Card className="p-4">
+                    <dl className="divide-y divide-ink/10">
+                      {(
+                        [
+                          ['Записанные доходы', summary.income],
+                          ['Расходы до возвратов', summary.gross],
+                          ['Возвраты в этом месяце', summary.refunds],
+                          ['Расходы за вычетом возвратов', summary.net],
+                          ['Разница записей, не остаток счёта', summary.difference],
+                          ['Выделено из имевшихся денег', summary.allocated],
+                          ['Чистые пополнения целей', summary.netDeposits],
+                        ] as [string, number][]
+                      ).map(([label, amount]) => (
+                        <div key={label} className="flex flex-wrap justify-between gap-2 py-2.5">
+                          <dt className="text-xs min-[390px]:text-sm text-ink/75">{label}</dt>
+                          <dd className="font-bold text-sm tabular-nums break-words">{money(amount, currency)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </Card>
+                </>
+              )}
+
+              {summary.net < 0 && (
+                <Card className="p-3.5 bg-sky-50 border-sky-200 text-sm text-sky-950">
+                  Возвраты за этот месяц превышают расходы. Исходные покупки могли быть записаны раньше.
+                </Card>
+              )}
+
+              <Card className="p-4 space-y-3">
+                <h2 className="text-base font-black text-ink">План рядом с фактом</h2>
+                <div className="text-sm space-y-1.5">
+                  <div>
+                    <span className="text-ink/65">Доход:</span> план{' '}
+                    <b>{plan?.income == null ? 'не задан' : money(plan.income, currency)}</b> · записано{' '}
+                    <b>{summary.rows.length ? money(summary.income, currency) : 'нет записей'}</b>.
+                  </div>
+                  <div>
+                    <span className="text-ink/65">Расходы:</span> план{' '}
+                    <b>{summary.limit === null ? 'не задан' : money(summary.limit, currency)}</b> · факт{' '}
+                    <b>{summary.rows.length ? money(summary.net, currency) : 'нет записей'}</b>.
+                  </div>
+                </div>
+                {summary.limit !== null && summary.limit > 0 && summary.rows.length > 0 && (
+                  <ProgressBar
+                    value={Math.max(0, summary.net)}
+                    max={summary.limit}
+                    barClass={summary.remaining !== null && summary.remaining < 0 ? 'bg-orange-500' : 'bg-teal-600'}
+                  />
+                )}
+                {summary.remaining !== null && summary.rows.length > 0 && (
+                  <p className="text-sm font-medium">
+                    {summary.remaining < 0 ? 'Превышение выбранного лимита, не долг' : 'Остаток выбранного лимита'}:{' '}
+                    <b className="tabular-nums">{money(Math.abs(summary.remaining), currency)}</b>
+                    {summary.percent !== null && ` · ${(summary.percent * 100).toFixed(1)}% плана`}.
+                  </p>
+                )}
+
+                {Object.keys(plan?.limits ?? {}).length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-ink/8">
+                    {Object.entries(plan?.limits ?? {}).map(([categoryId, limit]) => {
+                      const fact = categoryNet(finance, month, currency, categoryId);
+                      const catName = finance.categories.find(c => c.id === categoryId)?.name ?? 'Архивная категория';
+                      return (
+                        <div key={categoryId} className="text-xs space-y-1">
+                          <div className="flex justify-between gap-2">
+                            <span className="font-semibold text-ink/80">{catName}</span>
+                            <span className="tabular-nums">
+                              {money(fact, currency)} / {money(limit, currency)}
+                            </span>
+                          </div>
+                          {limit > 0 && <ProgressBar value={Math.max(0, fact)} max={limit} barClass={fact > limit ? 'bg-orange-500' : 'bg-teal-600'} className="h-1.5" />}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {Object.entries(plan?.goalTargets ?? {}).map(([goalId, target]) => (
+                  <p key={goalId} className="text-xs text-ink/75">
+                    <b>{finance.goals.find(g => g.id === goalId)?.name ?? 'Цель'}:</b> план пополнения {money(target, currency)} · чистые пополнения{' '}
+                    {money(
+                      summary.rows
+                        .filter(t => t.goalId === goalId && ['deposit', 'withdrawal', 'goal_purchase'].includes(t.kind))
+                        .reduce((sum, t) => sum + (t.kind === 'deposit' ? t.amount : -t.amount), 0),
+                      currency,
+                    )}
+                    . Выделение имевшихся денег и переносы не входят.
+                  </p>
+                ))}
+              </Card>
+
+              <Card className="p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-black text-ink">Сравнение с прошлым месяцем</h2>
+                  {isCurrentIncomplete && <Badge tone="amber">Месяц не завершён ({elapsedDay} из {totalDaysInMonth} дн.)</Badge>}
+                </div>
+                {(() => {
+                  const prevMonth = shiftMonth(month, -1);
+                  const prev = monthSummary(finance, prevMonth, currency);
+                  if (!prev.rows.length) {
+                    return <p className="text-sm text-ink/65">За {prevMonth} записей нет — сравнивать не с чем.</p>;
+                  }
+                  const delta = (now: number, before: number) => {
+                    const d = now - before;
+                    return d === 0 ? 'без изменений' : `${d > 0 ? '+' : '−'}${money(Math.abs(d), currency)}`;
+                  };
+                  return (
+                    <>
+                      {isCurrentIncomplete && (
+                        <p className="text-xs text-ink/65">
+                          Текущий месяц ещё идёт — его итог показан справочно и не равен полному прошлому месяцу.
+                        </p>
+                      )}
+                      <div className="divide-y divide-ink/10 text-sm">
+                        <div className="flex flex-wrap justify-between gap-2 py-2.5">
+                          <span className="text-ink/75">Доходы: {prevMonth} → {month}</span>
+                          <b className="tabular-nums">{money(prev.income, currency)} → {money(summary.income, currency)} ({delta(summary.income, prev.income)})</b>
+                        </div>
+                        <div className="flex flex-wrap justify-between gap-2 py-2.5">
+                          <span className="text-ink/75">Расходы за вычетом возвратов</span>
+                          <b className="tabular-nums">{money(prev.net, currency)} → {money(summary.net, currency)} ({delta(summary.net, prev.net)})</b>
+                        </div>
+                        <div className="flex flex-wrap justify-between gap-2 py-2.5">
+                          <span className="text-ink/75">Разница записей</span>
+                          <b className="tabular-nums">{money(prev.difference, currency)} → {money(summary.difference, currency)} ({delta(summary.difference, prev.difference)})</b>
+                        </div>
+                        <div className="flex flex-wrap justify-between gap-2 py-2.5">
+                          <span className="text-ink/75">Чистые пополнения целей</span>
+                          <b className="tabular-nums">{money(prev.netDeposits, currency)} → {money(summary.netDeposits, currency)} ({delta(summary.netDeposits, prev.netDeposits)})</b>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
+              </Card>
+
+              <Card className="p-4 space-y-2.5">
+                <h2 className="text-base font-black text-ink">Плановые платежи</h2>
+                {!commitments.length && <p className="text-sm text-ink/65">На этот месяц платежи не запланированы.</p>}
+                {commitments.map(c => <CommitmentRow key={c.id} finance={finance} commitment={c} />)}
+              </Card>
+
+              {summary.rows.length > 0 && (
+                <Card className="p-4">
+                  <ReflectionForm key={month} initial={finance.reflections[month] ?? ''} onSave={text => commit({ type: 'reflection', month, text })} />
+                </Card>
+              )}
+            </div>
+          )}
+
+          {tab === 'operations' && !future && (
+            <div className="space-y-4">
+              <PrimaryButton onClick={() => { setPrefillPurchase(null); setEditing('new'); }}>
+                Добавить операцию
+              </PrimaryButton>
+
+              {editing && (
+                <TransactionForm
+                  key={editing === 'new' ? `new-${prefillPurchase?.id ?? 'plain'}` : editing.id}
+                  finance={finance}
+                  initial={editing === 'new' ? undefined : editing}
+                  prefillPurchase={editing === 'new' ? prefillPurchase ?? undefined : undefined}
+                  month={month}
+                  currency={currency}
+                  onCancel={() => { setEditing(null); setPrefillPurchase(null); }}
+                  onSave={transaction => {
+                    if (commit({ type: 'transaction', transaction })) {
+                      setEditing(null);
+                      setPrefillPurchase(null);
+                    }
+                  }}
+                />
+              )}
+
+              <Disclosure summary="Фильтры">
+                <div className="space-y-3 pt-2">
+                  <Field label="Тип">
+                    <select className={fieldClass} value={kindFilter} onChange={e => setKindFilter(e.target.value)}>
+                      <option value="">Все типы</option>
+                      {Object.entries(TRANSACTION_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Категория">
+                    <select className={fieldClass} value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}>
+                      <option value="">Все категории</option>
+                      {finance.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </Field>
+                  <div className="grid grid-cols-1 min-[390px]:grid-cols-2 gap-2">
+                    <Field label="С даты"><input className={fieldClass} type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field>
+                    <Field label="По дату включительно"><input className={fieldClass} type="date" value={to} onChange={e => setTo(e.target.value)} /></Field>
+                  </div>
+                </div>
+              </Disclosure>
+
+              {!rows.length ? (
+                <Card className="p-4 text-sm text-ink/65">Записей пока нет.</Card>
+              ) : (
+                <ul className="space-y-3">
+                  {rows.map(t => (
+                    <li key={t.id}>
+                      <Card className="p-4 space-y-2.5">
+                        <div className="flex flex-wrap justify-between items-center gap-2">
+                          <Badge tone={t.kind === 'income' ? 'teal' : t.kind === 'refund' ? 'sky' : 'neutral'}>
+                            {TRANSACTION_LABELS[t.kind]}
+                          </Badge>
+                          <b className="text-base tabular-nums">{money(t.amount, t.currency)}</b>
+                        </div>
+                        <p className="text-xs text-ink/65 tabular-nums">
+                          {t.date} · {finance.categories.find(c => c.id === t.categoryId)?.name ?? 'Без категории'} · версия {t.revision}
+                        </p>
+                        {t.note && <p className="break-words text-sm text-ink/85">{t.note}</p>}
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <GhostButton onClick={() => setEditing(t)} className="!min-h-10 text-xs">
+                            Изменить
+                          </GhostButton>
+                          <InlineConfirm
+                            label="Удалить"
+                            confirmText="Итоги пересчитаются, версия останется в истории."
+                            danger
+                            onConfirm={() =>
+                              commit({
+                                type: 'transaction',
+                                transaction: { ...t, deleted: true, revision: t.revision + 1, updatedAt: new Date().toISOString() },
+                              })
+                            }
+                            className="text-xs"
+                          />
+                        </div>
+                        <Disclosure summary="История операции">
+                          <div className="space-y-1 pt-1 text-xs text-ink/75">
+                            {finance.transactionRevisions.filter(r => r.id === t.id).map(r => (
+                              <p key={r.revision}>
+                                v{r.revision} · {r.date} · {TRANSACTION_LABELS[r.kind]} · {money(r.amount, r.currency)} · {r.note}
+                              </p>
+                            ))}
+                            <p className="font-semibold">Текущая версия: {t.revision}</p>
+                          </div>
+                        </Disclosure>
+                      </Card>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <Disclosure summary="Удалённые операции">
+                <div className="space-y-2 pt-2">
+                  {finance.transactions
+                    .filter(t => t.deleted && t.date.startsWith(month) && t.currency === currency)
+                    .map(t => (
+                      <div key={t.id} className="rounded-xl bg-cream-dark/40 p-2.5 text-xs space-y-1">
+                        <div>{t.date} · {TRANSACTION_LABELS[t.kind]} · {money(t.amount, currency)} · удалена в v{t.revision}</div>
+                        {finance.transactionRevisions.filter(r => r.id === t.id).map(r => (
+                          <p key={r.revision} className="text-ink/65">
+                            v{r.revision} · {r.date} · {money(r.amount, r.currency)} · {r.note}
+                          </p>
+                        ))}
+                      </div>
+                    ))}
+                </div>
+              </Disclosure>
+            </div>
+          )}
+
+          {tab === 'plan' && (
+            <div className="space-y-4">
+              <Card className="p-4">
+                <PlanForm
+                  key={`${month}:${currency}:${plan?.revision ?? 0}`}
+                  finance={finance}
+                  month={month}
+                  currency={currency}
+                  onSave={p => commit({ type: 'plan', plan: p })}
+                />
+              </Card>
+
+              <Card className="p-4 space-y-3">
+                <div>
+                  <h2 className="text-base font-black text-ink">Обязательные платежи</h2>
+                  <p className="text-xs text-ink/65 mt-0.5">
+                    Дата срока не подтверждает оплату или долг. Факт связан только с записанным расходом.
+                  </p>
+                </div>
+                {commitments.map(c => (
+                  <div key={c.id} className="border-b border-ink/10 pb-4 space-y-2.5 last:border-b-0 last:pb-0">
+                    <CommitmentRow finance={finance} commitment={c} />
+                    <Disclosure summary="Изменить или распределить оплату">
+                      <div className="pt-2 space-y-4">
+                        <CommitmentForm
+                          key={c.revision}
+                          initial={c}
+                          month={month}
+                          currency={currency}
+                          onSave={commitment => commit({ type: 'commitment', commitment })}
+                        />
+                        {!future && <AllocationForm finance={finance} commitment={c} onSave={command => commit(command)} />}
+                      </div>
+                    </Disclosure>
+                  </div>
+                ))}
+                <Disclosure summary="Добавить плановый платёж">
+                  <div className="pt-2">
+                    <CommitmentForm month={month} currency={currency} onSave={commitment => commit({ type: 'commitment', commitment })} />
+                  </div>
+                </Disclosure>
+              </Card>
+
+              <Card className="p-4">
+                <CategoryEditor finance={finance} onSave={command => commit(command)} />
+              </Card>
+            </div>
+          )}
+
+          {tab === 'goals' && !future && (
+            <div className="space-y-4">
+              <Card className="p-3.5 bg-cream-dark/45 text-xs text-ink/75">
+                Выделение имеющихся денег — не новый доход. Перенос между целями не увеличивает общий остаток.
+              </Card>
+
+              {finance.goals
+                .filter(g => g.currency === currency)
+                .map(g => {
+                  const bal = goalBalance(finance, g.id);
+                  const pct = g.target > 0 ? Math.min(100, Math.round((bal / g.target) * 100)) : 0;
+                  return (
+                    <Card key={g.id} className="p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="font-bold text-base break-words">
+                          {g.name}
+                          {g.archived && ' · архив'}
+                        </h2>
+                        <Badge tone="teal">{pct}%</Badge>
+                      </div>
+                      <p className="text-sm font-semibold tabular-nums">
+                        {money(bal, currency)} из {money(g.target, currency)}
+                      </p>
+                      <ProgressBar value={Math.max(0, bal)} max={Math.max(1, g.target)} barClass="bg-teal-600" />
+                      <p className="text-xs text-ink/60">Выделено по всем записям, не баланс банка.</p>
+                      <Disclosure summary="Изменить цель">
+                        <div className="pt-2">
+                          <GoalForm initial={g} currency={currency} onSave={goal => commit({ type: 'goal', goal })} />
+                        </div>
+                      </Disclosure>
+                    </Card>
+                  );
+                })}
+
+              <Card className="p-4">
+                <Disclosure summary="Добавить цель">
+                  <div className="pt-2">
+                    <GoalForm currency={currency} onSave={goal => commit({ type: 'goal', goal })} />
+                  </div>
+                </Disclosure>
+              </Card>
+
+              <Card className="p-4 space-y-3">
+                <div>
+                  <h2 className="text-base font-black text-ink">Список покупок</h2>
+                  <p className="text-xs text-ink/65 mt-0.5">
+                    Отказ от покупки («Неактуально») не создаёт новых денег. Покупку из накоплений можно оформить как «Покупка из цели».
+                  </p>
+                </div>
+                {finance.purchases.filter(p => p.currency === currency).map(p => (
+                  <div key={p.id} className="rounded-2xl border border-ink/10 bg-cream-dark/35 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <b className="text-sm break-words">{p.name}</b>
+                      <Badge tone={p.status === 'bought' ? 'teal' : p.status === 'irrelevant' ? 'stone' : 'amber'}>
+                        {PURCHASE_STATUS_LABELS[p.status]}
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-ink/70 tabular-nums">
+                      {p.amount != null ? money(p.amount, p.currency) : 'Сумма не указана'}
+                      {p.goalId && ` · цель: ${finance.goals.find(g => g.id === p.goalId)?.name ?? '—'}`}
+                    </div>
+                    {p.note && <p className="text-xs text-ink/70 break-words">{p.note}</p>}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <select
+                        aria-label={`Статус покупки ${p.name}`}
+                        value={p.status}
+                        onChange={e => commit({ type: 'purchase', purchase: { ...p, status: e.target.value as PurchaseStatus, updatedAt: new Date().toISOString() } })}
+                        className="min-h-9 rounded-xl border border-ink/15 bg-white px-2.5 text-xs font-semibold"
+                      >
+                        {Object.entries(PURCHASE_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </select>
+                      {p.goalId && p.amount != null && p.status !== 'bought' && (
+                        <GhostButton
+                          onClick={() => {
+                            setPrefillPurchase(p);
+                            setTab('operations');
+                            setEditing('new');
+                          }}
+                          className="!min-h-9 text-xs text-teal-800"
+                        >
+                          Оформить покупку из цели
+                        </GhostButton>
+                      )}
+                      <InlineConfirm
+                        label="Удалить"
+                        danger
+                        onConfirm={() => commit({ type: 'deletePurchase', id: p.id })}
+                        className="text-xs"
+                      />
+                    </div>
+                  </div>
+                ))}
+                <Disclosure summary="Добавить запланированную покупку">
+                  <div className="pt-2">
+                    <PurchaseForm finance={finance} currency={currency} onSave={purchase => commit({ type: 'purchase', purchase })} />
+                  </div>
+                </Disclosure>
+              </Card>
+            </div>
+          )}
+
+          <Card className="p-4 space-y-3">
+            <GhostButton onClick={exportMonth} className="w-full">
+              Экспорт месяца и выбранных операций
+            </GhostButton>
+            <p className="text-xs text-ink/65">
+              Полный экспорт, включая ревизии и удалённые записи, доступен в настройках данных.
+            </p>
+            <GhostButton onClick={() => commit({ type: 'enable', enabled: false })} className="w-full">
+              Скрыть модуль, сохранив записи
+            </GhostButton>
+          </Card>
+        </>
+      )}
+    </section>
+  );
 }
 
-function TransactionForm({ finance, initial, month, currency, onSave, onCancel }: { finance: FinanceState; initial?: Transaction; month: string; currency: Currency; onSave: (t: Transaction) => void; onCancel: () => void }) {
+function TransactionForm({
+  finance,
+  initial,
+  prefillPurchase,
+  month,
+  currency,
+  onSave,
+  onCancel,
+}: {
+  finance: FinanceState;
+  initial?: Transaction;
+  prefillPurchase?: FinancePurchase;
+  month: string;
+  currency: Currency;
+  onSave: (t: Transaction) => void;
+  onCancel: () => void;
+}) {
   const today = financeToday(finance.timezone);
-  const [draft, setDraft] = useState<Transaction>(() => initial ?? { id: id(), kind: 'expense', amount: 0, currency, date: month === today.slice(0, 7) ? today : '', categoryId: 'other', note: '', goalId: '', destinationGoalId: '', originalId: '', revision: 0, updatedAt: '' });
-  const [amount, setAmount] = useState(amountText(initial?.amount));
+  const [draft, setDraft] = useState<Transaction>(
+    () =>
+      initial ?? {
+        id: id(),
+        kind: prefillPurchase ? 'goal_purchase' : 'expense',
+        amount: prefillPurchase?.amount ?? 0,
+        currency,
+        date: month === today.slice(0, 7) ? today : `${month}-01`,
+        categoryId: 'other',
+        note: prefillPurchase?.name ?? '',
+        goalId: prefillPurchase?.goalId ?? '',
+        destinationGoalId: '',
+        originalId: '',
+        revision: 0,
+        updatedAt: '',
+      },
+  );
+  const [amount, setAmount] = useState(amountText(initial?.amount ?? prefillPurchase?.amount));
   const [error, setError] = useState('');
   const patch = (value: Partial<Transaction>) => setDraft(d => ({ ...d, ...value }));
   const submit = (e: FormEvent) => {
@@ -151,44 +738,164 @@ function TransactionForm({ finance, initial, month, currency, onSave, onCancel }
     onSave(next);
   };
   const goals = finance.goals.filter(g => g.currency === draft.currency);
-  return <form onSubmit={submit} className="rounded-2xl border border-ink/20 bg-white/60 p-4 space-y-3">
-    <h2 className="font-bold">{initial ? 'Исправить операцию' : 'Новая операция'}</h2>
-    <Field label="Тип операции"><select className={fieldClass} value={draft.kind} onChange={e => patch({ kind: e.target.value as TransactionKind })}>{Object.entries(TRANSACTION_LABELS).map(([k, v]) => <option value={k} key={k}>{v}</option>)}</select></Field>
-    <Field label={`Сумма (${draft.currency})`}><input className={fieldClass} inputMode="decimal" required value={amount} onChange={e => setAmount(e.target.value)} /></Field>
-    <Field label="Фактическая дата"><input className={fieldClass} type="date" required max={today} min={initial ? undefined : `${month}-01`} value={draft.date} onChange={e => patch({ date: e.target.value })} /></Field>
-    <Field label="Категория (необязательно)"><select className={fieldClass} value={draft.categoryId} onChange={e => patch({ categoryId: e.target.value })}><option value="">Без категории</option>{finance.categories.filter(c => !c.archived || c.id === draft.categoryId).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-    {['allocation', 'deposit', 'withdrawal', 'reallocation', 'goal_purchase'].includes(draft.kind) && <Field label="Цель"><select className={fieldClass} required value={draft.goalId} onChange={e => patch({ goalId: e.target.value })}><option value="">Выбери цель</option>{goals.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>}
-    {draft.kind === 'reallocation' && <Field label="Цель назначения"><select className={fieldClass} required value={draft.destinationGoalId} onChange={e => patch({ destinationGoalId: e.target.value })}><option value="">Выбери другую цель</option>{goals.filter(g => g.id !== draft.goalId).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>}
-    {draft.kind === 'refund' && <Field label="Исходный расход"><select className={fieldClass} required value={draft.originalId} onChange={e => patch({ originalId: e.target.value })}><option value="">Выбери покупку</option>{finance.transactions.filter(t => !t.deleted && ['expense', 'goal_purchase'].includes(t.kind) && t.currency === draft.currency).map(t => <option key={t.id} value={t.id}>{t.date} · {money(t.amount, t.currency)} · {t.note || 'Расход'}</option>)}</select></Field>}
-    <Field label="Комментарий (необязательно)"><textarea className={fieldClass} maxLength={4000} value={draft.note} onChange={e => patch({ note: e.target.value })} /></Field>
-    <ErrorText text={error} /><Submit>Сохранить операцию</Submit><GhostButton onClick={onCancel}>Отмена</GhostButton>
-  </form>;
+
+  return (
+    <form onSubmit={submit} className="card p-4 space-y-3">
+      <h2 className="font-bold text-base">{initial ? 'Исправить операцию' : 'Новая операция'}</h2>
+      <Field label="Тип операции">
+        <select className={fieldClass} value={draft.kind} onChange={e => patch({ kind: e.target.value as TransactionKind })}>
+          {Object.entries(TRANSACTION_LABELS).map(([k, v]) => <option value={k} key={k}>{v}</option>)}
+        </select>
+      </Field>
+      <p className="text-xs text-ink/65 bg-cream-dark/45 rounded-xl px-3 py-2">{KIND_HINTS[draft.kind]}</p>
+      <Field label={`Сумма (${draft.currency})`}>
+        <input className={fieldClass} inputMode="decimal" required value={amount} onChange={e => setAmount(e.target.value)} />
+      </Field>
+      <Field label="Фактическая дата">
+        <input className={fieldClass} type="date" required max={today} min={initial ? undefined : `${month}-01`} value={draft.date} onChange={e => patch({ date: e.target.value })} />
+      </Field>
+      <Field label="Категория (необязательно)">
+        <select className={fieldClass} value={draft.categoryId} onChange={e => patch({ categoryId: e.target.value })}>
+          <option value="">Без категории</option>
+          {finance.categories.filter(c => !c.archived || c.id === draft.categoryId).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </Field>
+      {['allocation', 'deposit', 'withdrawal', 'reallocation', 'goal_purchase'].includes(draft.kind) && (
+        <Field label="Цель">
+          <select className={fieldClass} required value={draft.goalId} onChange={e => patch({ goalId: e.target.value })}>
+            <option value="">Выбери цель</option>
+            {goals.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </Field>
+      )}
+      {draft.kind === 'reallocation' && (
+        <Field label="Цель назначения">
+          <select className={fieldClass} required value={draft.destinationGoalId} onChange={e => patch({ destinationGoalId: e.target.value })}>
+            <option value="">Выбери другую цель</option>
+            {goals.filter(g => g.id !== draft.goalId).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </Field>
+      )}
+      {draft.kind === 'refund' && (
+        <Field label="Исходный расход">
+          <select className={fieldClass} required value={draft.originalId} onChange={e => patch({ originalId: e.target.value })}>
+            <option value="">Выбери покупку</option>
+            {finance.transactions
+              .filter(t => !t.deleted && ['expense', 'goal_purchase'].includes(t.kind) && t.currency === draft.currency)
+              .map(t => (
+                <option key={t.id} value={t.id}>
+                  {t.date} · {money(t.amount, t.currency)} · {t.note || 'Расход'}
+                </option>
+              ))}
+          </select>
+        </Field>
+      )}
+      <Field label="Комментарий (необязательно)">
+        <textarea className={fieldClass} maxLength={4000} value={draft.note} onChange={e => patch({ note: e.target.value })} />
+      </Field>
+      <ErrorText text={error} />
+      <Submit>Сохранить операцию</Submit>
+      <GhostButton onClick={onCancel} className="w-full">Отмена</GhostButton>
+    </form>
+  );
 }
 
-function PlanForm({ finance, month, currency, onSave }: { finance: FinanceState; month: string; currency: Currency; onSave: (p: MonthPlan) => boolean }) {
+function PlanForm({
+  finance,
+  month,
+  currency,
+  onSave,
+}: {
+  finance: FinanceState;
+  month: string;
+  currency: Currency;
+  onSave: (p: MonthPlan) => boolean;
+}) {
   const initial = finance.plans[planKey(month, currency)];
   const [income, setIncome] = useState(amountText(initial?.income));
   const [expense, setExpense] = useState(amountText(initial?.expense));
-  const [limits, setLimits] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(initial?.limits ?? {}).map(([k, v]) => [k, amountText(v)])));
-  const [targets, setTargets] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(initial?.goalTargets ?? {}).map(([k, v]) => [k, amountText(v)])));
+  const [limits, setLimits] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(initial?.limits ?? {}).map(([k, v]) => [k, amountText(v)])),
+  );
+  const [targets, setTargets] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(initial?.goalTargets ?? {}).map(([k, v]) => [k, amountText(v)])),
+  );
   const [error, setError] = useState('');
   const previous = finance.plans[planKey(shiftMonth(month, -1), currency)];
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const all = [income, expense, ...Object.values(limits), ...Object.values(targets)];
-    if (all.some(s => s.trim() && parseMoney(s) === null)) return setError('Проверь суммы: неотрицательные числа, максимум два знака после запятой.');
-    const mapped = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([, s]) => s.trim()).map(([k, v]) => [k, parseMoney(v)!]));
-    onSave({ month, currency, income: income.trim() ? parseMoney(income) : null, expense: expense.trim() ? parseMoney(expense) : null, limits: mapped(limits), goalTargets: mapped(targets), revision: (initial?.revision ?? 0) + 1, updatedAt: new Date().toISOString() });
+    if (all.some(s => s.trim() && parseMoney(s) === null)) {
+      return setError('Проверь суммы: неотрицательные числа, максимум два знака после запятой.');
+    }
+    const mapped = (values: Record<string, string>) =>
+      Object.fromEntries(Object.entries(values).filter(([, s]) => s.trim()).map(([k, v]) => [k, parseMoney(v)!]));
+    onSave({
+      month,
+      currency,
+      income: income.trim() ? parseMoney(income) : null,
+      expense: expense.trim() ? parseMoney(expense) : null,
+      limits: mapped(limits),
+      goalTargets: mapped(targets),
+      revision: (initial?.revision ?? 0) + 1,
+      updatedAt: new Date().toISOString(),
+    });
   };
-  return <form className="space-y-3" onSubmit={submit}><h2 className="text-lg font-bold">План месяца</h2><p className="text-sm text-ink/70">Пусто — план не задан, это не ноль. Общий лимит имеет приоритет над суммой категорий. Изменения сохраняются с версией, в том числе для прошлого месяца.</p>
-    {previous && <GhostButton onClick={() => { setIncome(amountText(previous.income)); setExpense(amountText(previous.expense)); setLimits(Object.fromEntries(Object.entries(previous.limits).map(([k, v]) => [k, amountText(v)]))); setTargets(Object.fromEntries(Object.entries(previous.goalTargets).map(([k, v]) => [k, amountText(v)]))); }}>Заполнить из прошлого плана (без операций)</GhostButton>}
-    <Field label={`Ожидаемый доход (${currency})`}><input className={fieldClass} inputMode="decimal" value={income} onChange={e => setIncome(e.target.value)} /></Field>
-    <Field label={`Общий лимит расходов (${currency})`}><input className={fieldClass} inputMode="decimal" value={expense} onChange={e => setExpense(e.target.value)} /></Field>
-    {finance.categories.map(c => <Field key={c.id} label={`Лимит: ${c.name}${c.archived ? ' (архив)' : ''}`}><input className={fieldClass} inputMode="decimal" value={limits[c.id] ?? ''} onChange={e => setLimits({ ...limits, [c.id]: e.target.value })} /></Field>)}
-    {finance.goals.filter(g => g.currency === currency).map(g => <Field key={g.id} label={`План пополнения: ${g.name}`}><input className={fieldClass} inputMode="decimal" value={targets[g.id] ?? ''} onChange={e => setTargets({ ...targets, [g.id]: e.target.value })} /></Field>)}
-    <ErrorText text={error} /><Submit>Сохранить план</Submit>
-    <details><summary className="min-h-11 cursor-pointer py-3">Версии плана ({initial?.revision ?? 0})</summary>{finance.planRevisions.filter(p => p.month === month && p.currency === currency).map(p => <p key={p.revision} className="text-sm">v{p.revision} · {p.updatedAt} · доход {p.income === null ? 'не задан' : money(p.income, currency)} · общий лимит {p.expense === null ? 'не задан' : money(p.expense, currency)}</p>)}</details>
-  </form>;
+
+  return (
+    <form className="space-y-3" onSubmit={submit}>
+      <h2 className="text-base font-black text-ink">План месяца</h2>
+      <p className="text-xs text-ink/70">
+        Пусто — план не задан, это не ноль. Общий лимит имеет приоритет над суммой категорий. Изменения сохраняются с версией.
+      </p>
+      {previous && (
+        <GhostButton
+          className="w-full text-xs"
+          onClick={() => {
+            setIncome(amountText(previous.income));
+            setExpense(amountText(previous.expense));
+            setLimits(Object.fromEntries(Object.entries(previous.limits).map(([k, v]) => [k, amountText(v)])));
+            setTargets(Object.fromEntries(Object.entries(previous.goalTargets).map(([k, v]) => [k, amountText(v)])));
+          }}
+        >
+          Заполнить из прошлого плана (без операций)
+        </GhostButton>
+      )}
+      <Field label={`Ожидаемый доход (${currency})`}>
+        <input className={fieldClass} inputMode="decimal" value={income} onChange={e => setIncome(e.target.value)} />
+      </Field>
+      <Field label={`Общий лимит расходов (${currency})`}>
+        <input className={fieldClass} inputMode="decimal" value={expense} onChange={e => setExpense(e.target.value)} />
+      </Field>
+      {finance.categories.map(c => (
+        <Field key={c.id} label={`Лимит: ${c.name}${c.archived ? ' (архив)' : ''}`}>
+          <input className={fieldClass} inputMode="decimal" value={limits[c.id] ?? ''} onChange={e => setLimits({ ...limits, [c.id]: e.target.value })} />
+        </Field>
+      ))}
+      {finance.goals
+        .filter(g => g.currency === currency)
+        .map(g => (
+          <Field key={g.id} label={`План пополнения: ${g.name}`}>
+            <input className={fieldClass} inputMode="decimal" value={targets[g.id] ?? ''} onChange={e => setTargets({ ...targets, [g.id]: e.target.value })} />
+          </Field>
+        ))}
+      <ErrorText text={error} />
+      <Submit>Сохранить план</Submit>
+      <Disclosure summary={`Версии плана (${initial?.revision ?? 0})`}>
+        <div className="space-y-1 pt-1 text-xs text-ink/75">
+          {finance.planRevisions
+            .filter(p => p.month === month && p.currency === currency)
+            .map(p => (
+              <p key={p.revision}>
+                v{p.revision} · {p.updatedAt} · доход {p.income === null ? 'не задан' : money(p.income, currency)} · общий лимит{' '}
+                {p.expense === null ? 'не задан' : money(p.expense, currency)}
+              </p>
+            ))}
+        </div>
+      </Disclosure>
+    </form>
+  );
 }
 
 function GoalForm({ initial, currency, onSave }: { initial?: FinanceGoal; currency: Currency; onSave: (g: FinanceGoal) => boolean }) {
@@ -197,55 +904,360 @@ function GoalForm({ initial, currency, onSave }: { initial?: FinanceGoal; curren
   const [balance, setBalance] = useState(amountText(initial?.initial ?? 0));
   const [goalId, setGoalId] = useState(initial?.id ?? id());
   const [error, setError] = useState('');
-  return <form className="space-y-3" onSubmit={e => { e.preventDefault(); const t = parseMoney(target), b = parseMoney(balance); if (!t || b === null) return setError('Укажи положительную цель и неотрицательный исходный остаток.'); if (onSave({ id: goalId, name: name.trim(), target: t, initial: b, currency, archived: initial?.archived ?? false }) && !initial) { setGoalId(id()); setName(''); setTarget(''); setBalance('0'); setError(''); } }}>
-    <Field label="Название цели"><input className={fieldClass} required maxLength={160} value={name} onChange={e => setName(e.target.value)} /></Field>
-    <Field label={`Целевая сумма (${currency})`}><input className={fieldClass} inputMode="decimal" required value={target} onChange={e => setTarget(e.target.value)} /></Field>
-    <Field label="Исходно выделено (не новый доход)"><input className={fieldClass} inputMode="decimal" required value={balance} onChange={e => setBalance(e.target.value)} /></Field>
-    <ErrorText text={error} /><Submit>Сохранить цель</Submit>{initial && <GhostButton onClick={() => onSave({ ...initial, archived: !initial.archived })}>{initial.archived ? 'Вернуть из архива' : 'Архивировать цель'}</GhostButton>}
-  </form>;
+
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={e => {
+        e.preventDefault();
+        const t = parseMoney(target);
+        const b = parseMoney(balance);
+        if (!t || b === null) return setError('Укажи положительную цель и неотрицательный исходный остаток.');
+        if (onSave({ id: goalId, name: name.trim(), target: t, initial: b, currency, archived: initial?.archived ?? false }) && !initial) {
+          setGoalId(id());
+          setName('');
+          setTarget('');
+          setBalance('0');
+          setError('');
+        }
+      }}
+    >
+      <Field label="Название цели">
+        <input className={fieldClass} required maxLength={160} value={name} onChange={e => setName(e.target.value)} />
+      </Field>
+      <Field label={`Целевая сумма (${currency})`}>
+        <input className={fieldClass} inputMode="decimal" required value={target} onChange={e => setTarget(e.target.value)} />
+      </Field>
+      <Field label="Исходно выделено (не новый доход)">
+        <input className={fieldClass} inputMode="decimal" required value={balance} onChange={e => setBalance(e.target.value)} />
+      </Field>
+      <ErrorText text={error} />
+      <Submit>Сохранить цель</Submit>
+      {initial && (
+        <GhostButton className="w-full" onClick={() => onSave({ ...initial, archived: !initial.archived })}>
+          {initial.archived ? 'Вернуть из архива' : 'Архивировать цель'}
+        </GhostButton>
+      )}
+    </form>
+  );
+}
+
+function PurchaseForm({ finance, currency, onSave }: { finance: FinanceState; currency: Currency; onSave: (p: FinancePurchase) => boolean }) {
+  const [name, setName] = useState('');
+  const [amount, setAmount] = useState('');
+  const [status, setStatus] = useState<PurchaseStatus>('want');
+  const [goalId, setGoalId] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const goals = finance.goals.filter(g => g.currency === currency && !g.archived);
+
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={e => {
+        e.preventDefault();
+        const parsed = amount.trim() ? parseMoney(amount) : null;
+        if (amount.trim() && !parsed) return setError('Укажи положительную сумму или оставь поле пустым.');
+        if (onSave({ id: id(), name: name.trim(), amount: parsed, currency, status, goalId, note: note.trim(), updatedAt: new Date().toISOString() })) {
+          setName('');
+          setAmount('');
+          setNote('');
+          setError('');
+        }
+      }}
+    >
+      <Field label="Что хочется купить?"><input className={fieldClass} required maxLength={160} value={name} onChange={e => setName(e.target.value)} /></Field>
+      <Field label={`Ориентировочная сумма (${currency})`}><input className={fieldClass} inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} /></Field>
+      <Field label="Статус покупки">
+        <select className={fieldClass} value={status} onChange={e => setStatus(e.target.value as PurchaseStatus)}>
+          {Object.entries(PURCHASE_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </Field>
+      {goals.length > 0 && (
+        <Field label="Связанная цель накопления">
+          <select className={fieldClass} value={goalId} onChange={e => setGoalId(e.target.value)}>
+            <option value="">Без привязки к цели</option>
+            {goals.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </Field>
+      )}
+      <Field label="Заметка"><input className={fieldClass} maxLength={4000} value={note} onChange={e => setNote(e.target.value)} /></Field>
+      <ErrorText text={error} />
+      <Submit>Сохранить покупку</Submit>
+    </form>
+  );
 }
 
 function CommitmentRow({ finance, commitment: c }: { finance: FinanceState; commitment: Commitment }) {
   const paid = commitmentPaid(finance, c.id);
-  const status = c.state === 'cancelled' ? 'отменён' : paid >= c.amount ? 'оплачен' : paid > 0 ? 'частично оплачен' : c.state === 'unknown' ? 'неизвестно' : c.state === 'transferred' ? 'перенесён' : 'запланирован, оплата не подтверждена';
-  return <div className="py-2 text-sm space-y-1"><b className="break-words">{c.name}</b><p>{c.dueDate} · {status}</p><p>План {money(c.amount, c.currency)} · подтверждено {money(paid, c.currency)} · осталось по плану {money(Math.max(0, c.amount - paid), c.currency)}</p></div>;
+  const status =
+    c.state === 'cancelled'
+      ? 'отменён'
+      : paid >= c.amount
+        ? 'оплачен'
+        : paid > 0
+          ? 'частично оплачен'
+          : c.state === 'unknown'
+            ? 'неизвестно'
+            : c.state === 'transferred'
+              ? 'перенесён'
+              : 'запланирован, оплата не подтверждена';
+  const tone =
+    paid >= c.amount ? 'teal' : paid > 0 ? 'amber' : c.state === 'cancelled' ? 'stone' : 'neutral';
+
+  return (
+    <div className="py-1.5 text-sm space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <b className="break-words">{c.name}</b>
+        <Badge tone={tone}>{status}</Badge>
+      </div>
+      <p className="text-xs text-ink/65 tabular-nums">Срок: {c.dueDate}</p>
+      <p className="text-xs tabular-nums">
+        План <b>{money(c.amount, c.currency)}</b> · подтверждено <b>{money(paid, c.currency)}</b> · осталось по плану{' '}
+        <b>{money(Math.max(0, c.amount - paid), c.currency)}</b>
+      </p>
+      {c.amount > 0 && <ProgressBar value={Math.min(c.amount, paid)} max={c.amount} barClass="bg-teal-600" className="h-1.5" />}
+    </div>
+  );
 }
 
-function CommitmentForm({ initial, month, currency, onSave }: { initial?: Commitment; month: string; currency: Currency; onSave: (c: Commitment) => boolean }) {
+function CommitmentForm({
+  initial,
+  month,
+  currency,
+  onSave,
+}: {
+  initial?: Commitment;
+  month: string;
+  currency: Currency;
+  onSave: (c: Commitment) => boolean;
+}) {
   const [name, setName] = useState(initial?.name ?? '');
   const [amount, setAmount] = useState(amountText(initial?.amount));
   const [date, setDate] = useState(initial?.dueDate ?? `${month}-01`);
   const [status, setStatus] = useState<Commitment['state']>(initial?.state ?? 'planned');
   const [entryId, setEntryId] = useState(initial?.id ?? id());
   const [error, setError] = useState('');
-  return <form className="space-y-3" onSubmit={e => { e.preventDefault(); const value = parseMoney(amount); if (!value) return setError('Нужна положительная сумма.'); if (onSave({ id: entryId, name: name.trim(), amount: value, currency, dueDate: date, state: status, revision: (initial?.revision ?? 0) + 1 }) && !initial) { setEntryId(id()); setName(''); setAmount(''); setError(''); } }}>
-    <Field label="Название платежа"><input className={fieldClass} maxLength={160} required value={name} onChange={e => setName(e.target.value)} /></Field>
-    <Field label={`Плановая сумма (${currency})`}><input className={fieldClass} inputMode="decimal" required value={amount} onChange={e => setAmount(e.target.value)} /></Field>
-    <Field label="Срок платежа"><input className={fieldClass} type="date" required value={date} onChange={e => setDate(e.target.value)} /></Field>
-    <Field label="Состояние"><select className={fieldClass} value={status} onChange={e => setStatus(e.target.value as Commitment['state'])}><option value="planned">Планируется</option><option value="cancelled">Отменён</option><option value="transferred">Перенесён (выбери новый срок)</option><option value="unknown">Неизвестно</option></select></Field><ErrorText text={error} /><Submit>Сохранить платёж</Submit>
-  </form>;
+
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={e => {
+        e.preventDefault();
+        const value = parseMoney(amount);
+        if (!value) return setError('Нужна положительная сумма.');
+        if (onSave({ id: entryId, name: name.trim(), amount: value, currency, dueDate: date, state: status, revision: (initial?.revision ?? 0) + 1 }) && !initial) {
+          setEntryId(id());
+          setName('');
+          setAmount('');
+          setError('');
+        }
+      }}
+    >
+      <Field label="Название платежа">
+        <input className={fieldClass} maxLength={160} required value={name} onChange={e => setName(e.target.value)} />
+      </Field>
+      <Field label={`Плановая сумма (${currency})`}>
+        <input className={fieldClass} inputMode="decimal" required value={amount} onChange={e => setAmount(e.target.value)} />
+      </Field>
+      <Field label="Срок платежа">
+        <input className={fieldClass} type="date" required value={date} onChange={e => setDate(e.target.value)} />
+      </Field>
+      <Field label="Состояние">
+        <select className={fieldClass} value={status} onChange={e => setStatus(e.target.value as Commitment['state'])}>
+          <option value="planned">Планируется</option>
+          <option value="cancelled">Отменён</option>
+          <option value="transferred">Перенесён (выбери новый срок)</option>
+          <option value="unknown">Неизвестно</option>
+        </select>
+      </Field>
+      <ErrorText text={error} />
+      <Submit>Сохранить платёж</Submit>
+    </form>
+  );
 }
 
 function AllocationForm({ finance, commitment, onSave }: { finance: FinanceState; commitment: Commitment; onSave: (c: FinanceCommand) => boolean }) {
   const [transactionId, setTransactionId] = useState('');
   const [amount, setAmount] = useState('');
   const [error, setError] = useState('');
-  return <div className="space-y-3 mt-4"><form className="space-y-3" onSubmit={e => { e.preventDefault(); const value = parseMoney(amount); if (!value) return setError('Укажи сумму распределения.'); if (onSave({ type: 'allocate', allocation: { id: id(), transactionId, commitmentId: commitment.id, amount: value } })) { setAmount(''); setError(''); } }}>
-    <Field label="Записанный расход"><select className={fieldClass} required value={transactionId} onChange={e => setTransactionId(e.target.value)}><option value="">Выбери расход</option>{finance.transactions.filter(t => !t.deleted && ['expense', 'goal_purchase'].includes(t.kind) && t.currency === commitment.currency).map(t => <option value={t.id} key={t.id}>{t.date} · {money(t.amount, t.currency)} · {t.note || 'Расход'}</option>)}</select></Field>
-    <Field label="Часть суммы на этот платёж"><input className={fieldClass} inputMode="decimal" required value={amount} onChange={e => setAmount(e.target.value)} /></Field><ErrorText text={error} /><Submit>Связать оплату</Submit>
-  </form>{finance.allocations.filter(a => a.commitmentId === commitment.id).map(a => <div key={a.id} className="flex flex-wrap items-center gap-2 text-sm">{money(a.amount, commitment.currency)}<GhostButton onClick={() => onSave({ type: 'removeAllocation', id: a.id })}>Убрать связь оплаты</GhostButton></div>)}</div>;
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-ink/10">
+      <form
+        className="space-y-3"
+        onSubmit={e => {
+          e.preventDefault();
+          const value = parseMoney(amount);
+          if (!value) return setError('Укажи сумму распределения.');
+          if (onSave({ type: 'allocate', allocation: { id: id(), transactionId, commitmentId: commitment.id, amount: value } })) {
+            setAmount('');
+            setError('');
+          }
+        }}
+      >
+        <Field label="Записанный расход">
+          <select className={fieldClass} required value={transactionId} onChange={e => setTransactionId(e.target.value)}>
+            <option value="">Выбери расход</option>
+            {finance.transactions
+              .filter(t => !t.deleted && ['expense', 'goal_purchase'].includes(t.kind) && t.currency === commitment.currency)
+              .map(t => (
+                <option value={t.id} key={t.id}>
+                  {t.date} · {money(t.amount, t.currency)} · {t.note || 'Расход'}
+                </option>
+              ))}
+          </select>
+        </Field>
+        <Field label="Часть суммы на этот платёж">
+          <input className={fieldClass} inputMode="decimal" required value={amount} onChange={e => setAmount(e.target.value)} />
+        </Field>
+        <ErrorText text={error} />
+        <Submit>Связать оплату</Submit>
+      </form>
+      {finance.allocations
+        .filter(a => a.commitmentId === commitment.id)
+        .map(a => (
+          <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 text-sm bg-cream-dark/40 rounded-xl px-3 py-2">
+            <span className="font-semibold tabular-nums">{money(a.amount, commitment.currency)}</span>
+            <GhostButton onClick={() => onSave({ type: 'removeAllocation', id: a.id })} className="!min-h-9 text-xs">
+              Убрать связь оплаты
+            </GhostButton>
+          </div>
+        ))}
+    </div>
+  );
 }
 
 function CategoryEditor({ finance, onSave }: { finance: FinanceState; onSave: (c: FinanceCommand) => boolean }) {
   const [name, setName] = useState('');
-  return <details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Категории</summary><form className="space-y-3" onSubmit={e => { e.preventDefault(); if (onSave({ type: 'category', category: { id: id(), name: name.trim(), archived: false } })) setName(''); }}><Field label="Новая категория"><input className={fieldClass} maxLength={100} required value={name} onChange={e => setName(e.target.value)} /></Field><Submit>Добавить категорию</Submit></form>{finance.categories.map(c => <div className="flex flex-wrap items-center gap-2 py-2 text-sm" key={c.id}><span className="break-words">{c.name}</span><GhostButton onClick={() => { const next = prompt('Название категории', c.name); if (next !== null) onSave({ type: 'category', category: { ...c, name: next.trim() } }); }}>Переименовать</GhostButton><GhostButton onClick={() => onSave({ type: 'category', category: { ...c, archived: !c.archived } })}>{c.archived ? 'Вернуть' : 'В архив'}</GhostButton></div>)}</details>;
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+
+  return (
+    <Disclosure summary="Категории">
+      <div className="space-y-3 pt-2">
+        <form
+          className="space-y-2.5"
+          onSubmit={e => {
+            e.preventDefault();
+            if (onSave({ type: 'category', category: { id: id(), name: name.trim(), archived: false } })) setName('');
+          }}
+        >
+          <Field label="Новая категория">
+            <input className={fieldClass} maxLength={100} required value={name} onChange={e => setName(e.target.value)} />
+          </Field>
+          <Submit>Добавить категорию</Submit>
+        </form>
+        <div className="divide-y divide-ink/10">
+          {finance.categories.map(c => (
+            <div className="py-2.5 text-sm space-y-2" key={c.id}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="break-words font-semibold">
+                  {c.name}
+                  {c.archived ? ' (архив)' : ''}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <GhostButton
+                    onClick={() => { setRenamingId(c.id); setRenameValue(c.name); }}
+                    className="!min-h-9 text-xs"
+                  >
+                    Переименовать
+                  </GhostButton>
+                  <GhostButton
+                    onClick={() => onSave({ type: 'category', category: { ...c, archived: !c.archived } })}
+                    className="!min-h-9 text-xs"
+                  >
+                    {c.archived ? 'Вернуть' : 'В архив'}
+                  </GhostButton>
+                </div>
+              </div>
+              {renamingId === c.id && (
+                <form
+                  className="flex gap-2"
+                  onSubmit={e => {
+                    e.preventDefault();
+                    if (renameValue.trim() && onSave({ type: 'category', category: { ...c, name: renameValue.trim() } })) {
+                      setRenamingId(null);
+                    }
+                  }}
+                >
+                  <input
+                    value={renameValue}
+                    onChange={e => setRenameValue(e.target.value)}
+                    maxLength={100}
+                    required
+                    className="flex-1 min-w-0 min-h-9 rounded-xl border border-ink/20 bg-white px-2.5 text-xs"
+                  />
+                  <button type="submit" className="min-h-9 rounded-xl bg-teal-700 text-white px-3 text-xs font-bold">
+                    Ок
+                  </button>
+                  <button type="button" onClick={() => setRenamingId(null)} className="min-h-9 rounded-xl border border-ink/15 bg-white px-2.5 text-xs">
+                    Отмена
+                  </button>
+                </form>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </Disclosure>
+  );
 }
 
 function ReflectionForm({ initial, onSave }: { initial: string; onSave: (text: string) => boolean }) {
   const [text, setText] = useState(initial);
-  return <form onSubmit={e => { e.preventDefault(); onSave(text.trim()); }} className="space-y-3"><Field label="Какое финансовое решение хочется сохранить на следующий месяц? (необязательно)"><textarea className={fieldClass} maxLength={4000} value={text} onChange={e => setText(e.target.value)} /></Field><Submit>Сохранить заметку</Submit></form>;
+  return (
+    <form
+      onSubmit={e => {
+        e.preventDefault();
+        onSave(text.trim());
+      }}
+      className="space-y-3"
+    >
+      <Field label="Какое финансовое решение хочется сохранить на следующий месяц? (необязательно)">
+        <textarea className={fieldClass} maxLength={4000} value={text} onChange={e => setText(e.target.value)} />
+      </Field>
+      <Submit>Сохранить заметку</Submit>
+    </form>
+  );
 }
+
+const FINANCE_ZONES = [
+  { label: 'Москва', zone: 'Europe/Moscow' },
+  { label: 'Екатеринбург', zone: 'Asia/Yekaterinburg' },
+  { label: 'Новосибирск', zone: 'Asia/Novosibirsk' },
+  { label: 'Владивосток', zone: 'Asia/Vladivostok' },
+];
+
 function TimezoneForm({ current, onSave }: { current: string; onSave: (text: string) => boolean }) {
   const [value, setValue] = useState(current);
-  return <form className="space-y-3" onSubmit={e => { e.preventDefault(); onSave(value.trim()); }}><Field label="Часовой пояс IANA"><input className={fieldClass} value={value} onChange={e => setValue(e.target.value)} required /></Field><p className="text-sm text-ink/70">Например Europe/Moscow. Даты уже введённых операций не меняются.</p><Submit>Сохранить часовой пояс</Submit></form>;
+  return (
+    <form
+      className="space-y-3 pt-2"
+      onSubmit={e => {
+        e.preventDefault();
+        onSave(value.trim());
+      }}
+    >
+      <Field label="Часовой пояс IANA">
+        <input className={fieldClass} value={value} onChange={e => setValue(e.target.value)} required />
+      </Field>
+      <div className="flex flex-wrap gap-1.5">
+        {FINANCE_ZONES.map(z => (
+          <button
+            key={z.zone}
+            type="button"
+            onClick={() => setValue(z.zone)}
+            className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
+              value === z.zone ? 'bg-teal-700 text-white border-teal-700' : 'bg-white border-ink/15 text-ink/75'
+            }`}
+          >
+            {z.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-ink/65">Например Europe/Moscow. Даты уже введённых операций не меняются.</p>
+      <Submit>Сохранить часовой пояс</Submit>
+    </form>
+  );
 }

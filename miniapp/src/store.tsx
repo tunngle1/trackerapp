@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useS
 import type { AppState, BarrierKind, CheckStatus, DayEntry, Habit, OnboardingData, ReflectionEntry, UserSettings } from './types';
 
 import { emptyFinance, migrateFinance, reduceFinance, type FinanceCommand } from './finance';
+import { validateGoal, validateInstruction, validateLifeEvent, validateWish, type Goal, type LifeEvent, type PersonalInstruction, type Wish } from './goals';
 import { downloadJson } from './export';
 import { CloudBridge, localCloudStatus, type CloudStatus } from './cloud';
 import { validZone } from './onboarding';
@@ -246,6 +247,10 @@ export function migrateState(input: Partial<AppState>): AppState {
     entries,
     entryRevisions,
     finance: migrateFinance(rawInput.finance),
+    wishes: Array.isArray(rawInput.wishes) ? (rawInput.wishes as Wish[]).filter(w => !validateWish(w)) : [],
+    goals: Array.isArray(rawInput.goals) ? (rawInput.goals as Goal[]).filter(g => !validateGoal(g)) : [],
+    lifeEvents: Array.isArray(rawInput.lifeEvents) ? (rawInput.lifeEvents as LifeEvent[]).filter(e => !validateLifeEvent(e)) : [],
+    instructions: Array.isArray(rawInput.instructions) ? (rawInput.instructions as PersonalInstruction[]).filter(i => !validateInstruction(i)) : [],
     reflections,
     transfers,
     pausedUntil,
@@ -282,6 +287,10 @@ export function defaultState(): AppState {
     entries: {},
     entryRevisions: {},
     finance: emptyFinance(),
+    wishes: [],
+    goals: [],
+    lifeEvents: [],
+    instructions: [],
     reflections: {},
     transfers: {},
     pausedUntil: null,
@@ -317,6 +326,17 @@ export type Action =
   | { type: 'READ_LETTER' }
   | { type: 'EVENING_OUTING' }
   | { type: 'PAUSE'; habitId?: string; until: string | null }
+  | { type: 'PAUSE_RANGE'; habitId?: string; from: string; to: string }
+  | { type: 'SAVE_WISH'; wish: Wish }
+  | { type: 'DELETE_WISH'; id: string }
+  | { type: 'SAVE_GOAL'; goal: Goal }
+  | { type: 'DELETE_GOAL'; id: string }
+  | { type: 'TOGGLE_GOAL_STEP'; goalId: string; stepId: string; kind: 'milestone' | 'action' }
+  | { type: 'UPDATE_GOAL_ACTUAL'; goalId: string; actual: number }
+  | { type: 'SAVE_LIFE_EVENT'; event: LifeEvent }
+  | { type: 'DELETE_LIFE_EVENT'; id: string }
+  | { type: 'SAVE_INSTRUCTION'; instruction: PersonalInstruction }
+  | { type: 'DELETE_INSTRUCTION'; id: string }
   | { type: 'DISMISS_HELP' }
   | { type: 'FINANCE'; command: FinanceCommand }
   | { type: 'RESET' };
@@ -607,6 +627,76 @@ export function reducer(state: AppState, action: Action): AppState {
       const pauseRanges = (habit.pauseRanges ?? []).map(p => p.from <= hToday && p.to >= hToday ? { ...p, to: addDays(hToday, -1) } : p).filter(p => p.to >= p.from);
       if (action.until) { const from = entryFor(state, habit.id, hToday) ? addDays(hToday, 1) : hToday; if (from <= action.until) pauseRanges.push({ from, to: action.until }); }
       return { ...state, habits: state.habits.map(h => h.id === habit.id ? { ...habit, pauseRanges } : h) };
+    }
+    case 'PAUSE_RANGE': {
+      if (!validLocalDate(action.from) || !validLocalDate(action.to) || action.to < action.from) return state;
+      const targets = action.habitId ? state.habits.filter(h => h.id === action.habitId) : activeHabits(state);
+      if (!targets.length) return state;
+      const targetIds = new Set(targets.map(h => h.id));
+      const habits = state.habits.map(h => {
+        if (!targetIds.has(h.id)) return h;
+        const nextRanges = [...(h.pauseRanges ?? []), { from: action.from, to: action.to }];
+        return { ...h, pauseRanges: nextRanges };
+      });
+      return { ...state, habits, lastResultMessage: `Пауза на даты ${action.from} — ${action.to} добавлена. История сохранена.` };
+    }
+    case 'SAVE_WISH': {
+      if (validateWish(action.wish)) return state;
+      const wish: Wish = { ...action.wish, title: action.wish.title.trim(), updatedAt: nowIso() };
+      return { ...state, wishes: [...state.wishes.filter(w => w.id !== wish.id), wish] };
+    }
+    case 'DELETE_WISH': {
+      if (!state.wishes.some(w => w.id === action.id)) return state;
+      return { ...state, wishes: state.wishes.filter(w => w.id !== action.id) };
+    }
+    case 'SAVE_GOAL': {
+      if (validateGoal(action.goal)) return state;
+      const goal: Goal = { ...action.goal, title: action.goal.title.trim(), updatedAt: nowIso() };
+      return { ...state, goals: [...state.goals.filter(g => g.id !== goal.id), goal] };
+    }
+    case 'DELETE_GOAL': {
+      if (!state.goals.some(g => g.id === action.id)) return state;
+      return { ...state, goals: state.goals.filter(g => g.id !== action.id) };
+    }
+    case 'TOGGLE_GOAL_STEP': {
+      const target = state.goals.find(g => g.id === action.goalId);
+      if (!target) return state;
+      const key = action.kind === 'milestone' ? 'milestones' : 'oneOffActions';
+      if (!target[key].some(s => s.id === action.stepId)) return state;
+      const updated: Goal = {
+        ...target,
+        [key]: target[key].map(s => s.id === action.stepId ? { ...s, done: !s.done } : s),
+        updatedAt: nowIso(),
+      };
+      return { ...state, goals: state.goals.map(g => g.id === target.id ? updated : g) };
+    }
+    case 'UPDATE_GOAL_ACTUAL': {
+      const target = state.goals.find(g => g.id === action.goalId);
+      if (!target?.criterion || !Number.isFinite(action.actual)) return state;
+      const updated: Goal = {
+        ...target,
+        criterion: { ...target.criterion, actual: action.actual },
+        updatedAt: nowIso(),
+      };
+      return { ...state, goals: state.goals.map(g => g.id === target.id ? updated : g) };
+    }
+    case 'SAVE_LIFE_EVENT': {
+      if (validateLifeEvent(action.event)) return state;
+      const event: LifeEvent = { ...action.event, title: action.event.title.trim(), updatedAt: nowIso() };
+      return { ...state, lifeEvents: [...state.lifeEvents.filter(e => e.id !== event.id), event] };
+    }
+    case 'DELETE_LIFE_EVENT': {
+      if (!state.lifeEvents.some(e => e.id === action.id)) return state;
+      return { ...state, lifeEvents: state.lifeEvents.filter(e => e.id !== action.id) };
+    }
+    case 'SAVE_INSTRUCTION': {
+      if (validateInstruction(action.instruction)) return state;
+      const instruction: PersonalInstruction = { ...action.instruction, text: action.instruction.text.trim(), updatedAt: nowIso() };
+      return { ...state, instructions: [...state.instructions.filter(i => i.id !== instruction.id), instruction] };
+    }
+    case 'DELETE_INSTRUCTION': {
+      if (!state.instructions.some(i => i.id === action.id)) return state;
+      return { ...state, instructions: state.instructions.filter(i => i.id !== action.id) };
     }
     case 'FINANCE':
       return { ...state, finance: reduceFinance(state.finance, action.command) };

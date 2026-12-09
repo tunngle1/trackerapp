@@ -23,12 +23,26 @@ export interface Commitment {
   id: string; name: string; amount: number; currency: Currency; dueDate: string;
   state: 'planned' | 'cancelled' | 'transferred' | 'unknown'; revision: number;
 }
+export const PURCHASE_STATUS_LABELS = {
+  want: 'Хочу',
+  plan: 'Планирую',
+  saving: 'Коплю',
+  thinking: 'Думаю',
+  bought: 'Куплено',
+  irrelevant: 'Неактуально',
+} as const;
+export type PurchaseStatus = keyof typeof PURCHASE_STATUS_LABELS;
+export interface FinancePurchase {
+  id: string; name: string; amount: number | null; currency: Currency;
+  status: PurchaseStatus; goalId: string; note: string; updatedAt: string;
+}
 export interface PaymentAllocation { id: string; transactionId: string; commitmentId: string; amount: number }
 export interface FinanceState {
   enabled: boolean; timezone: string;
   transactions: Transaction[]; transactionRevisions: Transaction[]; goals: FinanceGoal[]; goalRevisions: FinanceGoal[];
   categories: FinanceCategory[]; plans: Record<string, MonthPlan>; planRevisions: MonthPlan[];
   commitments: Commitment[]; commitmentRevisions: Commitment[]; allocations: PaymentAllocation[];
+  purchases: FinancePurchase[];
   reflections: Record<string, string>;
 }
 export type FinanceCommand =
@@ -41,6 +55,8 @@ export type FinanceCommand =
   | { type: 'commitment'; commitment: Commitment }
   | { type: 'allocate'; allocation: PaymentAllocation }
   | { type: 'removeAllocation'; id: string }
+  | { type: 'purchase'; purchase: FinancePurchase }
+  | { type: 'deletePurchase'; id: string }
   | { type: 'reflection'; month: string; text: string };
 
 export function emptyFinance(): FinanceState {
@@ -48,7 +64,7 @@ export function emptyFinance(): FinanceState {
     enabled: false, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     transactions: [], transactionRevisions: [], goals: [], goalRevisions: [], plans: {}, planRevisions: [],
     categories: [{ id: 'other', name: 'Без категории', archived: false }],
-    commitments: [], commitmentRevisions: [], allocations: [], reflections: {},
+    commitments: [], commitmentRevisions: [], allocations: [], purchases: [], reflections: {},
   };
 }
 
@@ -66,6 +82,7 @@ export function migrateFinance(input: unknown): FinanceState {
     commitments: Array.isArray(raw.commitments) ? raw.commitments : [],
     commitmentRevisions: Array.isArray(raw.commitmentRevisions) ? raw.commitmentRevisions : [],
     allocations: Array.isArray(raw.allocations) ? raw.allocations : [],
+    purchases: Array.isArray(raw.purchases) ? raw.purchases : [],
     plans: raw.plans && typeof raw.plans === 'object' && !Array.isArray(raw.plans) ? raw.plans : {},
     planRevisions: Array.isArray(raw.planRevisions) ? raw.planRevisions : [],
     reflections: raw.reflections && typeof raw.reflections === 'object' ? raw.reflections : {},
@@ -174,6 +191,13 @@ export function validateFinance(state: FinanceState, command: FinanceCommand): s
     const refunded = state.transactions.filter(x => !x.deleted && x.kind === 'refund' && x.originalId === t.id).reduce((sum, r) => sum + r.amount, 0);
     if (total + a.amount > t.amount - refunded) return 'Сумма распределений превышает расход за вычетом возвратов.';
   }
+  if (command.type === 'purchase') {
+    const p = command.purchase;
+    if (!p.id || !p.name.trim() || p.name.length > 160 || !currencyValid(p.currency) || !(p.status in PURCHASE_STATUS_LABELS) || p.note.length > 4000) return 'Укажи название покупки (1–160 символов), валюту и статус.';
+    if (p.amount !== null && !validAmount(p.amount)) return 'Сумма покупки должна быть положительной или пустой.';
+    if (p.goalId && !state.goals.some(g => g.id === p.goalId && g.currency === p.currency)) return 'Выбранная цель должна совпадать по валюте.';
+  }
+  if (command.type === 'deletePurchase' && !command.id) return 'Не указана покупка для удаления.';
   if (command.type === 'reflection' && command.text.length > 4000) return 'Не более 4000 символов.';
   return null;
 }
@@ -206,6 +230,8 @@ export function reduceFinance(state: FinanceState, command: FinanceCommand): Fin
     }
     case 'allocate': return state.allocations.some(x => x.id === command.allocation.id) ? state : { ...state, allocations: [...state.allocations, command.allocation] };
     case 'removeAllocation': return { ...state, allocations: state.allocations.filter(x => x.id !== command.id) };
+    case 'purchase': return { ...state, purchases: [...state.purchases.filter(x => x.id !== command.purchase.id), command.purchase] };
+    case 'deletePurchase': return { ...state, purchases: state.purchases.filter(x => x.id !== command.id) };
     case 'reflection': return { ...state, reflections: { ...state.reflections, [command.month]: command.text } };
   }
 }

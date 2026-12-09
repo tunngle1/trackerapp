@@ -188,3 +188,20 @@ test('confirmed account deletion removes only the synthetic account and its rela
   assert.equal((await db.query('SELECT account_id FROM mewego_states WHERE account_id=$1', [a.data.accountId])).length, 0);
   assert.equal((await request('state', { cookie: b.cookie })).status, 200);
 });
+test('server validates and persists wishes, goals, life events, instructions, range pauses and purchases', async () => {
+  const a = await onboarded(); let revision = a.data.revision;
+  let r = await action(a, { type: 'SAVE_WISH', wish: { id: 'w1', title: 'Тестовое желание', status: 'saved', createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z' } }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.wishes.length, 1);
+  r = await action(a, { type: 'SAVE_GOAL', goal: { id: 'g1', title: 'Тестовая цель', sphere: 'Дело', horizon: 'month', status: 'active', linkedHabitIds: ['habit-test'], milestones: [{ id: 'm1', title: 'Этап 1', done: false }], oneOffActions: [], createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z' } }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.goals.length, 1);
+  r = await action(a, { type: 'SAVE_LIFE_EVENT', event: { id: 'e1', title: 'Поездка', category: 'trip', startDate: '2026-12-10', endDate: '2026-12-12', createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z' } }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.lifeEvents.length, 1);
+  r = await action(a, { type: 'PAUSE_RANGE', from: '2026-12-10', to: '2026-12-12' }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.habits[0].pauseRanges.some(p => p.from === '2026-12-10' && p.to === '2026-12-12'), true);
+  r = await action(a, { type: 'SAVE_INSTRUCTION', instruction: { id: 'i1', text: 'Утром лучше', status: 'hypothesis', createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z' } }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.instructions.length, 1);
+  r = await action(a, { type: 'FINANCE', command: { type: 'purchase', purchase: { id: 'p1', name: 'Книга', amount: 50000, currency: 'RUB', status: 'want', goalId: '', note: '', updatedAt: '2026-12-01T10:00:00Z' } } }, revision++);
+  assert.equal(r.status, 200); assert.equal(r.data.state.finance.purchases.length, 1);
+  const bad = await action(a, { type: 'SAVE_LIFE_EVENT', event: { id: 'e2', title: '', category: 'trip', startDate: '2026-12-10' } }, revision);
+  assert.equal(bad.status, 422);
+});
