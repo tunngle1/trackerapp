@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ChevronLeft, Plus, Users } from 'lucide-react';
+import { ChevronLeft, Plus, Send, Users } from 'lucide-react';
 import { useStore, MAX_CIRCLE_MEMBERS, validateCircle, todayStr } from '../store';
 import { Badge, Card, GhostButton, InlineConfirm, ModalSheet, PrimaryButton, ProgressBar } from './ui';
 import { formatDateRu } from '../labels';
+import { inviteCodeFor, parseInviteCode } from '../circleInvite';
 import type { Circle } from '../types';
 
 const inputClass = 'mt-1.5 w-full min-h-11 rounded-xl border border-ink/20 bg-white px-3 py-2 font-normal';
@@ -11,6 +12,7 @@ const labelClass = 'block text-sm font-semibold';
 export default function CirclesSection({ onBack }: { onBack?: () => void }) {
   const { state, dispatch } = useStore();
   const [creating, setCreating] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [contributeTo, setContributeTo] = useState<Circle | null>(null);
 
   const sorted = [...state.circles].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -35,12 +37,12 @@ export default function CirclesSection({ onBack }: { onBack?: () => void }) {
       </div>
 
       <p className="text-xs text-ink/60 px-1">
-        Сейчас круги хранятся на этом устройстве — участники указаны для учёта взносов. После переноса на сервер круг станет общей комнатой для всех участников.
+        Код приглашения отправь другу в Telegram — он откроет «Присоединиться по коду» и войдёт в круг. Пока данные хранятся на устройствах участников; при переносе на сервер круг станет общим автоматически.
       </p>
 
-      {sorted.length === 0 && !creating && (
+      {sorted.length === 0 && !creating && !joining && (
         <Card className="p-5 text-center text-sm text-ink/70">
-          Пока кругов нет. Создай круг и задай общую цель — например, совместное накопление или общий километраж.
+          Пока кругов нет. Создай свой или присоединись по коду друга.
         </Card>
       )}
 
@@ -48,14 +50,19 @@ export default function CirclesSection({ onBack }: { onBack?: () => void }) {
         <CircleCard key={circle.id} circle={circle} onContribute={() => setContributeTo(circle)} />
       ))}
 
-      {!creating && (
-        <GhostButton onClick={() => setCreating(true)} className="w-full">
+      <div className="grid grid-cols-2 gap-2">
+        <GhostButton onClick={() => { setCreating(true); setJoining(false); }}>
           <Plus className="w-4 h-4 shrink-0 text-teal-700" />
           <span>Создать круг</span>
         </GhostButton>
-      )}
+        <GhostButton onClick={() => { setJoining(true); setCreating(false); }}>
+          <Send className="w-4 h-4 shrink-0 text-teal-700" />
+          <span>По коду друга</span>
+        </GhostButton>
+      </div>
 
       {creating && <CircleForm onDone={() => setCreating(false)} />}
+      {joining && <JoinForm onDone={() => setJoining(false)} />}
 
       <ModalSheet
         open={!!contributeTo}
@@ -73,8 +80,42 @@ function circleProgress(circle: Circle) {
   return circle.contributions.reduce((s, c) => s + c.amount, 0);
 }
 
+function InviteBlock({ circle }: { circle: Circle }) {
+  const [copied, setCopied] = useState(false);
+  const code = inviteCodeFor(circle);
+
+  const share = () => {
+    const text = `Вступай в мой круг «${circle.name}» в WeMeGo Treker! Код приглашения: ${code}`;
+    const tg = window.Telegram?.WebApp;
+    if (tg?.initData && tg.openTelegramLink) {
+      tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(text)}`);
+      return;
+    }
+    void navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => setCopied(false));
+  };
+
+  return (
+    <div className="rounded-2xl border border-teal-700/20 bg-teal-50/60 p-3 space-y-2">
+      <div className="text-xs font-semibold text-ink/75">Код приглашения — отправь другу в Telegram</div>
+      <textarea
+        readOnly
+        aria-label="Код приглашения в круг"
+        value={code}
+        rows={2}
+        onFocus={e => e.target.select()}
+        className="w-full rounded-xl border border-ink/15 bg-white px-2.5 py-1.5 text-[11px] font-mono leading-snug break-all resize-none"
+      />
+      <GhostButton onClick={share} className="w-full">
+        <Send className="w-4 h-4 shrink-0 text-teal-700" />
+        <span>{copied ? 'Скопировано' : 'Отправить код другу'}</span>
+      </GhostButton>
+    </div>
+  );
+}
+
 function CircleCard({ circle, onContribute }: { circle: Circle; onContribute: () => void }) {
   const { dispatch } = useStore();
+  const [inviteOpen, setInviteOpen] = useState(false);
   const total = circleProgress(circle);
   const done = total >= circle.targetAmount;
   const byMember = new Map<string, number>();
@@ -121,6 +162,12 @@ function CircleCard({ circle, onContribute }: { circle: Circle; onContribute: ()
         </div>
       )}
 
+      <GhostButton onClick={() => setInviteOpen(v => !v)} className="w-full">
+        <Send className="w-4 h-4 shrink-0 text-teal-700" />
+        <span>Пригласить в круг</span>
+      </GhostButton>
+      {inviteOpen && <InviteBlock circle={circle} />}
+
       <div className="flex flex-wrap gap-2">
         <PrimaryButton onClick={onContribute} disabled={done} className="flex-1">
           Отметить взнос
@@ -132,6 +179,76 @@ function CircleCard({ circle, onContribute }: { circle: Circle; onContribute: ()
           onConfirm={() => dispatch({ type: 'DELETE_CIRCLE', id: circle.id })}
         />
       </div>
+    </Card>
+  );
+}
+
+function JoinForm({ onDone }: { onDone: () => void }) {
+  const { state, dispatch } = useStore();
+  const [code, setCode] = useState('');
+  const [pending, setPending] = useState<Circle | null>(null);
+  const [member, setMember] = useState('');
+  const [newMember, setNewMember] = useState('');
+  const [error, setError] = useState('');
+
+  const decode = () => {
+    const res = parseInviteCode(code);
+    if ('error' in res) return setError(res.error);
+    if (state.circles.some(c => c.id === res.circle.id)) return setError('Этот круг уже есть у тебя.');
+    setPending(res.circle);
+    setMember(res.circle.members[0] ?? '');
+    setError('');
+  };
+
+  const join = () => {
+    if (!pending) return;
+    const name = newMember.trim() || member;
+    if (!name) return setError('Выбери или введи своё имя в круге.');
+    let members = pending.members;
+    if (!members.includes(name)) {
+      if (members.length >= MAX_CIRCLE_MEMBERS) return setError('Круг уже заполнен.');
+      members = [...members, name];
+    }
+    dispatch({ type: 'SAVE_CIRCLE', circle: { ...pending, members } });
+    onDone();
+  };
+
+  return (
+    <Card className="p-4 space-y-3">
+      <div className="font-bold text-ink">Присоединиться по коду</div>
+      <label className={labelClass}>
+        Код приглашения от друга
+        <textarea
+          aria-label="Код приглашения от друга"
+          value={code}
+          onChange={e => { setCode(e.target.value); setPending(null); setError(''); }}
+          rows={3}
+          placeholder="MWC1-…"
+          className={`${inputClass} font-mono text-xs resize-none`}
+        />
+      </label>
+      {!pending && <PrimaryButton onClick={decode} className="w-full">Проверить код</PrimaryButton>}
+      {pending && (
+        <>
+          <div className="rounded-2xl bg-cream-dark/50 border border-ink/10 p-3 text-sm">
+            <div className="font-bold text-ink">{pending.name}</div>
+            <div className="text-xs text-ink/60 mt-0.5">Цель: {pending.goalTitle} · {pending.targetAmount} {pending.unit}</div>
+          </div>
+          <label className={labelClass}>
+            Кто ты в этом круге?
+            <select aria-label="Твоё имя в круге" value={member} onChange={e => setMember(e.target.value)} className={inputClass}>
+              {pending.members.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </label>
+          <label className={labelClass}>
+            Или своё имя <span className="font-normal text-ink/50">(если тебя нет в списке)</span>
+            <input aria-label="Своё имя в круге" value={newMember} onChange={e => setNewMember(e.target.value)} maxLength={40} className={inputClass} />
+          </label>
+          <PrimaryButton onClick={join} className="w-full">Вступить в круг</PrimaryButton>
+        </>
+      )}
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      <GhostButton onClick={onDone}>Отмена</GhostButton>
     </Card>
   );
 }

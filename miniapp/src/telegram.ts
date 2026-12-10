@@ -16,6 +16,7 @@ declare global {
         setBackgroundColor?: (color: string) => void;
         addToHomeScreen?: () => void;
         checkHomeScreenStatus?: (callback: (status: string) => void) => void;
+        openTelegramLink?: (url: string) => void;
         HapticFeedback?: { impactOccurred: (s: 'light' | 'medium' | 'heavy') => void };
       };
     };

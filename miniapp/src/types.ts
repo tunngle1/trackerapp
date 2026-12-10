@@ -97,6 +97,8 @@ export interface Circle {
   unit: string;
   members: string[]; // до 10 имён участников
   contributions: CircleContribution[];
+  /** true, если круг добавлен по коду приглашения, а не создан на этом устройстве. */
+  joined?: boolean;
   createdAt: string;
   updatedAt: string;
 }
