@@ -6,7 +6,7 @@ import { botImgs, cat, icons, robot, scenes } from '../data/assets';
 import { PrimaryButton, GhostButton, Disclosure, Badge } from '../components/ui';
 import CloudPanel from '../components/CloudPanel';
 import type { CharacterKind, Habit, Sphere, UnitKind } from '../types';
-import { formatDateShort, testToolsEnabled, timezoneLabel } from '../labels';
+import { detectedZone, formatDateShort, testToolsEnabled, timezoneLabel, ZONE_PRESETS } from '../labels';
 
 const WEEKDAYS = [
   { d: 1, label: 'Пн' }, { d: 2, label: 'Вт' }, { d: 3, label: 'Ср' }, { d: 4, label: 'Чт' },
@@ -30,14 +30,6 @@ const UNITS: { kind: UnitKind; label: string; unit: string; helper: string }[] =
   { kind: 'custom', label: 'Другая', unit: '', helper: 'своя единица' },
 ];
 
-const ZONE_PRESETS = [
-  { zone: 'Europe/Moscow' },
-  { zone: 'Europe/Kaliningrad' },
-  { zone: 'Europe/Samara' },
-  { zone: 'Asia/Yekaterinburg' },
-  { zone: 'Asia/Novosibirsk' },
-  { zone: 'Asia/Vladivostok' },
-];
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
   const { dispatch } = useStore();
@@ -492,30 +484,22 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
             </label>
 
             <div>
-              <label className="block text-sm font-semibold">
-                Часовой пояс
-                <input
-                  value={timezone}
-                  onChange={e => update('timezone', e.target.value)}
-                  placeholder="Europe/Moscow"
-                  className="mt-1.5 w-full rounded-2xl border border-ink/20 bg-white px-4 py-3 font-normal"
-                />
-                {timezone.trim() && <span className="mt-1 block text-xs text-ink/55">{timezoneLabel(timezone.trim())}</span>}
-              </label>
+              <div className="text-sm font-semibold">Часовой пояс</div>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {ZONE_PRESETS.map(z => (
+                {[...new Set([timezone, detectedZone(), ...ZONE_PRESETS].filter((z): z is string => Boolean(z)))].map(z => (
                   <button
-                    key={z.zone}
+                    key={z}
                     type="button"
-                    onClick={() => update('timezone', z.zone)}
-                    className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                      timezone === z.zone ? 'bg-teal-700 text-white border-teal-700' : 'bg-white/80 border-ink/15 text-ink/75'
+                    onClick={() => update('timezone', z)}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold min-h-9 ${
+                      timezone === z ? 'bg-teal-700 text-white border-teal-700' : 'bg-white/80 border-ink/15 text-ink/75'
                     }`}
                   >
-                    {timezoneLabel(z.zone)}
+                    {timezoneLabel(z)}
                   </button>
                 ))}
               </div>
+              {timezone && <span className="mt-1.5 block text-xs text-ink/55">Выбрано: {timezoneLabel(timezone)}</span>}
             </div>
 
             <label className="block text-sm font-semibold">

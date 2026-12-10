@@ -49,6 +49,18 @@ export function testToolsEnabled(): boolean {
   }
 }
 
+export const ZONE_PRESETS = Object.keys(ZONE_NAMES);
+
+/** Пояс устройства, если он есть в списке пресетов — иначе null. */
+export function detectedZone(): string | null {
+  try {
+    const z = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return z && ZONE_NAMES[z] ? z : null;
+  } catch {
+    return null;
+  }
+}
+
 export function timezoneLabel(zone: string): string {
   const name = ZONE_NAMES[zone] ?? zone;
   try {

@@ -13,7 +13,7 @@ import { botImgs, stageImage } from '../data/assets';
 import { Badge, Card, Disclosure, GhostButton, InlineConfirm, ModalSheet, PrimaryButton } from '../components/ui';
 import { useTelegram } from '../telegram';
 import type { Habit, Sphere, UserSettings } from '../types';
-import { formatDateRu, formatDateShort, testToolsEnabled, timezoneLabel } from '../labels';
+import { detectedZone, formatDateRu, formatDateShort, testToolsEnabled, timezoneLabel, ZONE_PRESETS } from '../labels';
 
 const SETTING_LABELS: { key: keyof UserSettings; label: string; hint: string }[] = [
   { key: 'characterReplies', label: 'Общение с героем', hint: 'Получай сообщения и реакции своего героя.' },
@@ -287,11 +287,23 @@ function EditHabitModal({ habit, onClose }: { habit: Habit; onClose: () => void 
             Время сохранится в плане. Отправка в Telegram заработает после подключения бота.
           </p>
         </div>
-        <label className="block text-sm font-semibold">
-          Часовой пояс
-          <input value={timezone} onChange={e => setTimezone(e.target.value)} className="mt-1.5 w-full min-h-11 rounded-xl border border-ink/20 bg-white px-3 py-2 font-normal" />
-          {validZone(timezone.trim()) && <span className="mt-1 block text-xs font-normal text-ink/55">{timezoneLabel(timezone.trim())}</span>}
-        </label>
+        <div>
+          <div className="text-sm font-semibold">Часовой пояс</div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[...new Set([timezone, detectedZone(), ...ZONE_PRESETS].filter((z): z is string => Boolean(z)))].map(z => (
+              <button
+                key={z}
+                type="button"
+                onClick={() => setTimezone(z)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold min-h-9 ${
+                  timezone === z ? 'bg-teal-700 text-white border-teal-700' : 'bg-white/80 border-ink/15 text-ink/75'
+                }`}
+              >
+                {timezoneLabel(z)}
+              </button>
+            ))}
+          </div>
+        </div>
         {error && <p role="alert" className="text-sm text-red-700 font-semibold">{error}</p>}
         <div className="grid grid-cols-2 gap-2.5">
           <GhostButton onClick={onClose}>Отмена</GhostButton>

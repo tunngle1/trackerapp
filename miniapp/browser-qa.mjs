@@ -24,7 +24,7 @@ export default async function run(page, ui) {
   await page.screenshot({ path: 'qa-onboarding-mobile.png', fullPage: true });
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();
-  await page.locator('input[placeholder="Europe/Moscow"]').fill('Europe/Moscow');
+  await page.getByRole('button', { name: 'Москва (UTC+3)', exact: true }).click();
   await page.getByRole('button', { name: 'Сб', exact: true }).click();
   await page.getByRole('button', { name: 'Вс', exact: true }).click();
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();

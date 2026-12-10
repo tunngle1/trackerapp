@@ -37,7 +37,7 @@ export default function CirclesSection({ onBack }: { onBack?: () => void }) {
       </div>
 
       <p className="text-xs text-ink/60 px-1">
-        Код приглашения отправь другу в Telegram — он откроет «Присоединиться по коду» и войдёт в круг. Пока данные хранятся на устройствах участников; при переносе на сервер круг станет общим автоматически.
+        Участники добавляются по коду приглашения — отправь его другу в Telegram, а он вступит через «По коду друга». Пока данные хранятся на устройствах участников; при переносе на сервер круг станет общим автоматически.
       </p>
 
       {sorted.length === 0 && !creating && !joining && (
@@ -254,23 +254,22 @@ function JoinForm({ onDone }: { onDone: () => void }) {
 }
 
 function CircleForm({ onDone }: { onDone: () => void }) {
-  const { dispatch } = useStore();
+  const { state, dispatch } = useStore();
   const [name, setName] = useState('');
   const [goalTitle, setGoalTitle] = useState('');
   const [target, setTarget] = useState('');
   const [unit, setUnit] = useState('₽');
-  const [membersRaw, setMembersRaw] = useState('');
   const [error, setError] = useState('');
 
   const submit = () => {
-    const members = membersRaw.split(/[,\n]/).map(m => m.trim()).filter(Boolean);
+    const creator = state.onboarding?.heroName?.trim() || 'Я';
     const circle: Circle = {
       id: crypto.randomUUID?.() ?? `circle-${Date.now()}`,
       name,
       goalTitle,
       targetAmount: parseFloat(target.replace(',', '.')),
       unit: unit.trim() || '₽',
-      members,
+      members: [creator],
       contributions: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -305,17 +304,9 @@ function CircleForm({ onDone }: { onDone: () => void }) {
           <input aria-label="Единица" value={unit} onChange={e => setUnit(e.target.value)} maxLength={10} placeholder="₽" className={inputClass} />
         </label>
       </div>
-      <label className={labelClass}>
-        Участники (через запятую, до {MAX_CIRCLE_MEMBERS})
-        <textarea
-          aria-label="Участники круга"
-          value={membersRaw}
-          onChange={e => setMembersRaw(e.target.value)}
-          rows={2}
-          placeholder="Я, Аня, Сергей"
-          className={`${inputClass} resize-none`}
-        />
-      </label>
+      <p className="text-xs text-ink/55">
+        Ты добавишься участником автоматически. Друзья вступят по коду приглашения — он появится после создания.
+      </p>
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
       <div className="flex gap-2">
         <PrimaryButton onClick={submit} className="flex-1">Сохранить круг</PrimaryButton>
