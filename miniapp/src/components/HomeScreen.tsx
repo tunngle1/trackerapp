@@ -25,7 +25,7 @@ function useHomeScreenStatus(): { status: HomeStatus; add: () => void } {
 
   const add = () => {
     try {
-      wa.addToHomeScreen!();
+      wa?.addToHomeScreen?.();
       setStatus('added');
     } catch {
       setStatus('unavailable');

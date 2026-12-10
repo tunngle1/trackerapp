@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState, useCallback, type ReactNode } from 'react';
-import type { AppState, BarrierKind, CheckStatus, DayEntry, Habit, OnboardingData, ReflectionEntry, UserSettings } from './types';
+import type { AppState, BarrierKind, CheckStatus, Circle, CircleContribution, DayEntry, Habit, OnboardingData, ReflectionEntry, UserSettings } from './types';
 
 import { emptyFinance, migrateFinance, reduceFinance, type FinanceCommand } from './finance';
 import { validateGoal, validateInstruction, validateLifeEvent, validateWish, type Goal, type LifeEvent, type PersonalInstruction, type Wish } from './goals';
@@ -33,6 +33,35 @@ function diffDays(a: string, b: string): number {
 }
 
 function nowIso() { return new Date().toISOString(); }
+
+export const MAX_CIRCLE_MEMBERS = 10;
+
+export function validateCircle(c: Circle): string | null {
+  if (!c.name.trim()) return 'Укажи название круга.';
+  if (!c.goalTitle.trim()) return 'Укажи общую цель круга.';
+  if (!Number.isFinite(c.targetAmount) || c.targetAmount <= 0) return 'Цель должна быть больше нуля.';
+  const members = c.members.map(m => m.trim()).filter(Boolean);
+  if (!members.length) return 'Добавь хотя бы одного участника.';
+  if (members.length > MAX_CIRCLE_MEMBERS) return `В круге не больше ${MAX_CIRCLE_MEMBERS} участников.`;
+  if (new Set(members.map(m => m.toLowerCase())).size !== members.length) return 'Имена участников не должны повторяться.';
+  return null;
+}
+
+function sanitizeCircles(raw: unknown): Circle[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((c): c is Circle => {
+    if (!c || typeof c !== 'object') return false;
+    const r = c as Record<string, unknown>;
+    return typeof r.id === 'string' && typeof r.name === 'string' && typeof r.goalTitle === 'string'
+      && Array.isArray(r.members) && r.members.every(m => typeof m === 'string')
+      && Array.isArray(r.contributions);
+  }).filter(c => !validateCircle(c)).map(c => ({
+    ...c,
+    contributions: c.contributions.filter(x =>
+      x && typeof x.id === 'string' && typeof x.member === 'string' && c.members.includes(x.member)
+        && Number.isFinite(x.amount) && x.amount > 0 && typeof x.date === 'string' && validLocalDate(x.date)),
+  }));
+}
 
 export function formatUnit(value: number, habit: Habit): string {
   if (habit.noQuantity) return 'выполнено';
@@ -252,6 +281,7 @@ export function migrateState(input: Partial<AppState>): AppState {
     lifeEvents: Array.isArray(rawInput.lifeEvents) ? (rawInput.lifeEvents as LifeEvent[]).filter(e => !validateLifeEvent(e)) : [],
     instructions: Array.isArray(rawInput.instructions) ? (rawInput.instructions as PersonalInstruction[]).filter(i => !validateInstruction(i)) : [],
     reflections,
+    circles: sanitizeCircles(rawInput.circles),
     transfers,
     pausedUntil,
     maxStageEver: Math.min(5, Math.max(0, Math.floor(Number(rawInput.maxStageEver) || 0))),
@@ -292,6 +322,7 @@ export function defaultState(): AppState {
     lifeEvents: [],
     instructions: [],
     reflections: {},
+    circles: [],
     transfers: {},
     pausedUntil: null,
     maxStageEver: 0,
@@ -337,6 +368,10 @@ export type Action =
   | { type: 'DELETE_LIFE_EVENT'; id: string }
   | { type: 'SAVE_INSTRUCTION'; instruction: PersonalInstruction }
   | { type: 'DELETE_INSTRUCTION'; id: string }
+  | { type: 'SAVE_CIRCLE'; circle: Circle }
+  | { type: 'DELETE_CIRCLE'; id: string }
+  | { type: 'SAVE_CIRCLE_CONTRIBUTION'; circleId: string; contribution: CircleContribution }
+  | { type: 'DELETE_CIRCLE_CONTRIBUTION'; circleId: string; contributionId: string }
   | { type: 'DISMISS_HELP' }
   | { type: 'FINANCE'; command: FinanceCommand }
   | { type: 'RESET' };
@@ -697,6 +732,37 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'DELETE_INSTRUCTION': {
       if (!state.instructions.some(i => i.id === action.id)) return state;
       return { ...state, instructions: state.instructions.filter(i => i.id !== action.id) };
+    }
+    case 'SAVE_CIRCLE': {
+      const err = validateCircle(action.circle);
+      if (err) return { ...state, lastResultMessage: err };
+      const circle: Circle = {
+        ...action.circle,
+        name: action.circle.name.trim(),
+        goalTitle: action.circle.goalTitle.trim(),
+        members: action.circle.members.map(m => m.trim()).filter(Boolean).slice(0, MAX_CIRCLE_MEMBERS),
+        updatedAt: nowIso(),
+      };
+      return { ...state, circles: [...state.circles.filter(c => c.id !== circle.id), circle] };
+    }
+    case 'DELETE_CIRCLE': {
+      if (!state.circles.some(c => c.id === action.id)) return state;
+      return { ...state, circles: state.circles.filter(c => c.id !== action.id) };
+    }
+    case 'SAVE_CIRCLE_CONTRIBUTION': {
+      const circle = state.circles.find(c => c.id === action.circleId);
+      if (!circle) return state;
+      const c = action.contribution;
+      if (!c.member.trim() || !circle.members.includes(c.member) || !Number.isFinite(c.amount) || c.amount <= 0 || !validLocalDate(c.date)) return state;
+      const contribution: CircleContribution = { ...c, member: c.member.trim(), createdAt: c.createdAt || nowIso() };
+      const updated: Circle = { ...circle, contributions: [...circle.contributions.filter(x => x.id !== contribution.id), contribution], updatedAt: nowIso() };
+      return { ...state, circles: state.circles.map(x => x.id === updated.id ? updated : x) };
+    }
+    case 'DELETE_CIRCLE_CONTRIBUTION': {
+      const circle = state.circles.find(c => c.id === action.circleId);
+      if (!circle || !circle.contributions.some(x => x.id === action.contributionId)) return state;
+      const updated: Circle = { ...circle, contributions: circle.contributions.filter(x => x.id !== action.contributionId), updatedAt: nowIso() };
+      return { ...state, circles: state.circles.map(x => x.id === updated.id ? updated : x) };
     }
     case 'FINANCE':
       return { ...state, finance: reduceFinance(state.finance, action.command) };

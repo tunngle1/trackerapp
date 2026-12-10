@@ -78,6 +78,29 @@ export interface ReflectionEntry {
   updatedAt: string;
 }
 
+/** Взнос участника круга в общую цель. */
+export interface CircleContribution {
+  id: string;
+  member: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  note?: string;
+  createdAt: string;
+}
+
+/** Локальный «круг» — группа до 10 участников с общей целью. При переносе на сервер станет общей комнатой. */
+export interface Circle {
+  id: string;
+  name: string;
+  goalTitle: string;
+  targetAmount: number;
+  unit: string;
+  members: string[]; // до 10 имён участников
+  contributions: CircleContribution[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface UserSettings {
   characterReplies: boolean;
   animations: boolean;
@@ -108,6 +131,8 @@ export interface AppState {
   lifeEvents: LifeEvent[];
   instructions: PersonalInstruction[];
   reflections: Record<string, ReflectionEntry>;
+  /** Локальные круги — общие цели для групп до 10 человек. */
+  circles: Circle[];
   /** "habitId:YYYY-MM-DD" → дата, на которую перенесено обязательство. */
   transfers: Record<string, string>;
   /** Общая пауза трекера как диапазон дат; не переписывает прошлые обязательства. */

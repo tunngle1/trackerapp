@@ -1,10 +1,11 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react';
-import { Download, Pause, Pencil, Plus, Wallet } from 'lucide-react';
+import { Download, Pause, Pencil, Plus, Users, Wallet } from 'lucide-react';
 import { downloadJson, localExport } from '../export';
 import CloudPanel from '../components/CloudPanel';
 import { AddToHomeScreenButton } from '../components/HomeScreen';
 
 const Finance = lazy(() => import('./Finance'));
+const CirclesSection = lazy(() => import('../components/CirclesSection'));
 import { todayStr, useStore } from '../store';
 import { validLocalDate } from '../schedule';
 import { validZone } from '../onboarding';
@@ -361,6 +362,7 @@ export default function Profile() {
   const ob = state.onboarding!;
   const [showLetter, setShowLetter] = useState(!state.founderLetterRead);
   const [financeOpen, setFinanceOpen] = useState(false);
+  const [circlesOpen, setCirclesOpen] = useState(false);
   const [addingHabit, setAddingHabit] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [pauseTarget, setPauseTarget] = useState<{ habit?: Habit; currentUntil: string | null } | null>(null);
@@ -369,6 +371,14 @@ export default function Profile() {
     return (
       <Suspense fallback={<p role="status" className="p-5">Открываем записи…</p>}>
         <Finance onBack={() => setFinanceOpen(false)} />
+      </Suspense>
+    );
+  }
+
+  if (circlesOpen) {
+    return (
+      <Suspense fallback={<p role="status" className="p-5">Открываем круги…</p>}>
+        <CirclesSection onBack={() => setCirclesOpen(false)} />
       </Suspense>
     );
   }
@@ -404,6 +414,20 @@ export default function Profile() {
         <GhostButton onClick={() => setFinanceOpen(true)} className="w-full">
           <Wallet className="w-4 h-4 shrink-0 text-teal-700" />
           <span>{state.finance.enabled ? 'Открыть мои деньги' : 'Посмотреть финансовый модуль'}</span>
+        </GhostButton>
+      </Card>
+
+      <Card className="p-4 min-[390px]:p-5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-bold text-lg text-ink">Мои круги</h2>
+          <Badge tone="neutral">{state.circles.length ? `Кругов: ${state.circles.length}` : 'По желанию'}</Badge>
+        </div>
+        <p className="text-sm text-ink/70">
+          Общие цели для группы до 10 человек — ведите общие накопления и отмечайте вклад каждого.
+        </p>
+        <GhostButton onClick={() => setCirclesOpen(true)} className="w-full">
+          <Users className="w-4 h-4 shrink-0 text-teal-700" />
+          <span>Открыть мои круги</span>
         </GhostButton>
       </Card>
 
