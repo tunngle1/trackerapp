@@ -273,11 +273,11 @@ export function StatusHelpGuide() {
     <div className="rounded-2xl border border-ink/10 bg-white/80 p-3.5 text-xs text-ink/80 space-y-2">
       <div className="font-bold text-ink">Как устроены отметки</div>
       <div className="grid grid-cols-1 gap-1.5">
-        <div><span className="font-bold text-orange-700">F — полная цель:</span> выполнена обычная планка (+10 XP, +1 монета).</div>
-        <div><span className="font-bold text-teal-800">M — минимум:</span> выполнена минимальная планка (+10 XP, +1 монета).</div>
-        <div><span className="font-bold text-amber-800">P — попытка ниже минимума:</span> действие записано как факт, без XP.</div>
-        <div><span className="font-bold text-stone-700">S — не было:</span> честная отметка, что сегодня не получилось.</div>
-        <div><span className="font-bold text-ink/70">U — нет отметки:</span> срок прошёл, а записи ещё нет. Это не «ноль».</div>
+        <div><span className="font-bold text-orange-700">Цель выполнена:</span> сделана обычная планка (+10 XP, +1 монета).</div>
+        <div><span className="font-bold text-teal-800">Минимум выполнен:</span> сделана минимальная планка (+10 XP, +1 монета).</div>
+        <div><span className="font-bold text-amber-800">Выполнено частично:</span> действие записано как факт, без XP.</div>
+        <div><span className="font-bold text-stone-700">Не получилось:</span> честная отметка, что сегодня не вышло.</div>
+        <div><span className="font-bold text-ink/70">Нет отметки:</span> срок прошёл, а записи ещё нет. Это не «ноль».</div>
       </div>
     </div>
   );

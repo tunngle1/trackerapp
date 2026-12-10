@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { Download, Pause, Pencil, Plus, Wallet } from 'lucide-react';
 import { downloadJson, localExport } from '../export';
 import CloudPanel from '../components/CloudPanel';
+import { AddToHomeScreenButton } from '../components/HomeScreen';
 
 const Finance = lazy(() => import('./Finance'));
 import { todayStr, useStore } from '../store';
@@ -11,13 +12,13 @@ import { botImgs, stageImage } from '../data/assets';
 import { Badge, Card, Disclosure, GhostButton, InlineConfirm, ModalSheet, PrimaryButton } from '../components/ui';
 import { useTelegram } from '../telegram';
 import type { Habit, Sphere, UserSettings } from '../types';
+import { formatDateRu, formatDateShort, testToolsEnabled, timezoneLabel } from '../labels';
 
 const SETTING_LABELS: { key: keyof UserSettings; label: string; hint: string }[] = [
-  { key: 'characterReplies', label: 'Реплики героя', hint: 'Можно выключить — трекер продолжит работать.' },
-  { key: 'animations', label: 'Анимации', hint: 'Отдельная настройка движения (учитывает настройки ОС).' },
-  { key: 'telegramMessages', label: 'Telegram-напоминания', hint: 'Локальный флаг до подключения бота.' },
-  { key: 'reflections', label: 'Вопросы дня', hint: 'Благодарность и вклад остаются добровольными.' },
-  { key: 'analytics', label: 'Наблюдения', hint: 'Показывать только осторожные факты по записям.' },
+  { key: 'characterReplies', label: 'Общение с героем', hint: 'Получай сообщения и реакции своего героя.' },
+  { key: 'animations', label: 'Анимации', hint: 'Включай или отключай движение персонажей.' },
+  { key: 'reflections', label: 'Вопросы дня', hint: 'Подводи итоги дня и замечай свои достижения.' },
+  { key: 'analytics', label: 'Персональные наблюдения', hint: 'Узнавай больше о своих привычках на основе ежедневных отметок.' },
 ];
 
 const WEEKDAY_NAMES = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
@@ -203,8 +204,8 @@ function EditHabitModal({ habit, onClose }: { habit: Habit; onClose: () => void 
     <ModalSheet
       open
       onClose={onClose}
-      title="Изменить план привычки"
-      subtitle="Новый план начнёт действовать с завтрашнего дня. Прошлые записи сохранятся по старой версии."
+      title="Изменить привычку"
+      subtitle="Изменения вступят в силу завтра. Твой прошлый прогресс сохранится."
     >
       <form onSubmit={submit} className="space-y-4">
         <label className="block text-sm font-semibold">
@@ -281,10 +282,14 @@ function EditHabitModal({ habit, onClose }: { habit: Habit; onClose: () => void 
           {reminderOn && (
             <input type="time" value={reminderTime} onChange={e => setReminderTime(e.target.value)} className="w-full min-h-10 rounded-xl border border-ink/20 bg-white px-3" />
           )}
+          <p className="text-xs text-ink/55">
+            Время сохранится в плане. Отправка в Telegram заработает после подключения бота.
+          </p>
         </div>
         <label className="block text-sm font-semibold">
-          Часовой пояс IANA
+          Часовой пояс
           <input value={timezone} onChange={e => setTimezone(e.target.value)} className="mt-1.5 w-full min-h-11 rounded-xl border border-ink/20 bg-white px-3 py-2 font-normal" />
+          {validZone(timezone.trim()) && <span className="mt-1 block text-xs font-normal text-ink/55">{timezoneLabel(timezone.trim())}</span>}
         </label>
         {error && <p role="alert" className="text-sm text-red-700 font-semibold">{error}</p>}
         <div className="grid grid-cols-2 gap-2.5">
@@ -325,13 +330,13 @@ function PauseModal({
     <ModalSheet
       open
       onClose={onClose}
-      title={targetHabit ? `Пауза: ${targetHabit.name}` : 'Общая пауза трекера'}
+      title={targetHabit ? `Пауза: ${targetHabit.name}` : 'Пауза'}
       subtitle="Дни паузы исключаются из расчёта, а прежние отметки сохраняются."
     >
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-2">
-          <GhostButton onClick={() => applyPause(addDaysFrom(today, 2))}>На 3 дня (по {addDaysFrom(today, 2).slice(5)})</GhostButton>
-          <GhostButton onClick={() => applyPause(addDaysFrom(today, 6))}>На 7 дней (по {addDaysFrom(today, 6).slice(5)})</GhostButton>
+          <GhostButton onClick={() => applyPause(addDaysFrom(today, 2))}>На 3 дня (по {formatDateShort(addDaysFrom(today, 2))})</GhostButton>
+          <GhostButton onClick={() => applyPause(addDaysFrom(today, 6))}>На 7 дней (по {formatDateShort(addDaysFrom(today, 6))})</GhostButton>
         </div>
         <label className="block text-sm font-semibold">
           Или до конкретной даты включительно
@@ -352,7 +357,7 @@ function PauseModal({
 }
 
 export default function Profile() {
-  const { state, dispatch, stage } = useStore();
+  const { state, dispatch, stage, cloud } = useStore();
   const ob = state.onboarding!;
   const [showLetter, setShowLetter] = useState(!state.founderLetterRead);
   const [financeOpen, setFinanceOpen] = useState(false);
@@ -404,9 +409,9 @@ export default function Profile() {
 
       <Card className="p-4 min-[390px]:p-5 space-y-3">
         <div>
-          <div className="font-bold text-lg text-ink">Привычки и планы</div>
+          <div className="font-bold text-lg text-ink">Мои привычки</div>
           <p className="text-xs text-ink/65 mt-1">
-            Изменения графика действуют с завтрашнего дня. Прошлая история и отметки архивных привычек сохраняются.
+            Меняй привычки в удобном для себя ритме. Твой прошлый прогресс сохранится. Изменения вступят в силу завтра.
           </p>
         </div>
         <div className="space-y-3">
@@ -419,12 +424,12 @@ export default function Profile() {
                     {habit.name}
                     {habit.archived ? ' · архив' : ''}
                   </span>
-                  <Badge tone="neutral">v{habit.version} · {habit.sphere}</Badge>
+                  <Badge tone="neutral">{habit.sphere.toUpperCase()}</Badge>
                 </div>
                 <div className="text-xs text-ink/70 mt-1.5">
                   {habit.noQuantity
-                    ? `${habit.minimumText || 'Минимальная версия'} / ${habit.goalText || 'Обычная версия'}`
-                    : `${habit.targetMin} / ${habit.targetGoal} ${habit.unit}`}{' '}
+                    ? `Минимум: ${habit.minimumText || 'Минимальная версия'}. Цель: ${habit.goalText || 'Обычная версия'}.`
+                    : `Минимум: ${habit.targetMin} ${habit.unit}. Цель: ${habit.targetGoal} ${habit.unit}.`}{' '}
                   · {habit.days.map(d => WEEKDAY_NAMES[d]).join(', ')}
                 </div>
                 {habit.anchorEvent && <div className="text-xs text-ink/55 mt-1">Опора: {habit.anchorEvent}</div>}
@@ -433,17 +438,17 @@ export default function Profile() {
                     <>
                       <GhostButton onClick={() => setEditingHabit(habit)} className="!min-h-10 text-xs">
                         <Pencil className="w-3.5 h-3.5 shrink-0" />
-                        <span>Изменить план</span>
+                        <span>Изменить привычку</span>
                       </GhostButton>
                       <GhostButton
                         onClick={() => setPauseTarget({ habit, currentUntil: activePause?.to ?? null })}
                         className="!min-h-10 text-xs"
                       >
                         <Pause className="w-3.5 h-3.5 shrink-0" />
-                        <span>{activePause ? `Пауза до ${activePause.to.slice(5)}` : 'Пауза'}</span>
+                        <span>{activePause ? `Пауза до ${formatDateShort(activePause.to)}` : 'Пауза'}</span>
                       </GhostButton>
                       <InlineConfirm
-                        label="В архив"
+                        label="Архивировать"
                         confirmText="Скрыть из «Сегодня»? История сохранится."
                         onConfirm={() => dispatch({ type: 'ARCHIVE_HABIT', habitId: habit.id, archived: true })}
                         className="text-xs"
@@ -472,14 +477,14 @@ export default function Profile() {
             className="w-full"
             onClick={() => setPauseTarget({ currentUntil: state.pausedUntil?.to ?? null })}
           >
-            {state.pausedUntil ? `Общая пауза до ${state.pausedUntil.to}` : 'Общая пауза трекера'}
+            {state.pausedUntil ? `Пауза до ${formatDateRu(state.pausedUntil.to)}` : 'Взять паузу'}
           </GhostButton>
         </div>
       </Card>
 
       <Card className="p-4 space-y-1">
-        <div className="font-bold text-ink px-1">Независимые настройки</div>
-        <div className="text-xs text-ink/60 px-1 pb-2">Реплики, движение и Telegram выключаются отдельно.</div>
+        <div className="font-bold text-ink px-1">Настройки приложения</div>
+        <div className="text-xs text-ink/60 px-1 pb-2">Настрой приложение под себя.</div>
         <div className="divide-y divide-ink/8">
           {SETTING_LABELS.map(s => (
             <button
@@ -502,7 +507,7 @@ export default function Profile() {
         </div>
       </Card>
 
-      <CloudPanel />
+      {(testToolsEnabled() || cloud.phase !== 'local') && <CloudPanel />}
 
       <Card className="p-4 min-[390px]:p-5 space-y-3">
         <div className="flex items-center gap-3">
@@ -511,11 +516,14 @@ export default function Profile() {
         </div>
         {showLetter ? (
           <div className="text-sm text-ink/80 space-y-2 leading-relaxed">
-            <p>Привет! Спасибо, что тестируешь WeMeGo Treker.</p>
-            <p>Здесь не нужно каждый день делать идеально. Если день сложный — достаточно минимума. Если план неудобен, его можно менять.</p>
-            <p>Сначала отметь одно действие. Остальное приложение покажет по фактам.</p>
+            <p className="font-bold text-ink">WeMeGo Treker</p>
+            <p>Не откладывай свою жизнь.</p>
+            <p>Создавай привычки, ставь цели, планируй свои финансы и наблюдай за собственным прогрессом.</p>
+            <p>Не обязательно каждый день делать максимум. Важно продолжать движение в комфортном для тебя ритме.</p>
+            <p>Маленькие действия сегодня складываются в большие изменения завтра.</p>
+            <p>Держи слово себе.</p>
             <GhostButton onClick={() => { setShowLetter(false); dispatch({ type: 'READ_LETTER' }); }} className="mt-2 w-full">
-              Понятно
+              Продолжить
             </GhostButton>
           </div>
         ) : (
@@ -526,14 +534,15 @@ export default function Profile() {
       </Card>
 
       <Card className="p-4 min-[390px]:p-5 space-y-3">
-        <div className="font-bold text-ink">Данные и поддержка</div>
+        <div className="font-bold text-ink">Мои данные и поддержка</div>
         <div className="text-xs text-ink/70 leading-relaxed">
-          На устройстве хранится рабочая копия. Полный экспорт включает привычки, цели, события жизни, заметки, финансы и резервную копию — сохраняй его в безопасном месте.
+          Ты можешь скачать свои данные: историю привычек, цели, заметки, события жизни и финансовые записи. Храни файл в безопасном месте.
         </div>
         <GhostButton onClick={() => downloadJson('mewego-local-export.json', localExport(state))} className="w-full">
           <Download className="w-4 h-4 shrink-0" />
-          <span>Экспортировать все мои данные</span>
+          <span>Скачать мои данные</span>
         </GhostButton>
+        <AddToHomeScreenButton />
         <p className="text-xs text-ink/70 break-words">
           Поддержка: <a className="underline font-semibold" href="mailto:Natochka1987@yandex.ru">Natochka1987@yandex.ru</a>. Не отправляй пароли, коды или реквизиты карты.
         </p>

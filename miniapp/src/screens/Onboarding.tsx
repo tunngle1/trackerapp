@@ -6,6 +6,7 @@ import { botImgs, cat, icons, robot, scenes } from '../data/assets';
 import { PrimaryButton, GhostButton, Disclosure, Badge } from '../components/ui';
 import CloudPanel from '../components/CloudPanel';
 import type { CharacterKind, Habit, Sphere, UnitKind } from '../types';
+import { formatDateShort, testToolsEnabled, timezoneLabel } from '../labels';
 
 const WEEKDAYS = [
   { d: 1, label: 'Пн' }, { d: 2, label: 'Вт' }, { d: 3, label: 'Ср' }, { d: 4, label: 'Чт' },
@@ -25,17 +26,17 @@ const UNITS: { kind: UnitKind; label: string; unit: string; helper: string }[] =
   { kind: 'km', label: 'Километры', unit: 'км', helper: '1 и 3 км' },
   { kind: 'reps', label: 'Повторения', unit: 'повт.', helper: '10 и 30 повторений' },
   { kind: 'times', label: 'Количество раз', unit: 'раз', helper: '1 и 3 раза' },
-  { kind: 'none', label: 'Две текстовые версии', unit: 'раз', helper: 'свой минимум и обычный объём без числа' },
+  { kind: 'none', label: 'Своими словами', unit: 'раз', helper: 'свой минимум и цель без числа' },
   { kind: 'custom', label: 'Другая', unit: '', helper: 'своя единица' },
 ];
 
 const ZONE_PRESETS = [
-  { label: 'Москва', zone: 'Europe/Moscow' },
-  { label: 'Калининград', zone: 'Europe/Kaliningrad' },
-  { label: 'Самара', zone: 'Europe/Samara' },
-  { label: 'Екатеринбург', zone: 'Asia/Yekaterinburg' },
-  { label: 'Новосибирск', zone: 'Asia/Novosibirsk' },
-  { label: 'Владивосток', zone: 'Asia/Vladivostok' },
+  { zone: 'Europe/Moscow' },
+  { zone: 'Europe/Kaliningrad' },
+  { zone: 'Europe/Samara' },
+  { zone: 'Asia/Yekaterinburg' },
+  { zone: 'Asia/Novosibirsk' },
+  { zone: 'Asia/Vladivostok' },
 ];
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
@@ -205,13 +206,16 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                 </div>
 
                 <PrimaryButton onClick={next} className="shadow-lg">Начать тестирование</PrimaryButton>
-                <p className="text-ink/60 text-xs text-center">
-                  Локальный тестовый доступ. Реальная оплата и юридические согласия не подключены.
-                </p>
-
-                <Disclosure summary="Уже есть серверная тестовая история">
-                  <div className="mt-2"><CloudPanel /></div>
-                </Disclosure>
+                {testToolsEnabled() && (
+                  <>
+                    <p className="text-ink/60 text-xs text-center">
+                      Локальный тестовый доступ. Реальная оплата и юридические согласия не подключены.
+                    </p>
+                    <Disclosure summary="Уже есть серверная тестовая история">
+                      <div className="mt-2"><CloudPanel /></div>
+                    </Disclosure>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -281,8 +285,8 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
 
       {step === 3 && (
         <StepFrame
-          title="Две планки"
-          subtitle="Минимум — на сложный день, чтобы не бросать. Обычная цель — когда всё идёт по плану."
+          title="Мой минимум и моя цель"
+          subtitle="Выбери, сколько ты готов делать в сложный день и сколько хочешь делать обычно. Обе планки считаются выполнением привычки."
           step={step}
           total={totalSteps}
           onBack={back}
@@ -298,7 +302,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
               }`}
               onClick={() => setUnitKind('minutes')}
             >
-              Числовой объём
+              В цифрах
             </button>
             <button
               type="button"
@@ -308,7 +312,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
               }`}
               onClick={() => setUnitKind('none')}
             >
-              Две текстовые версии
+              Своими словами
             </button>
           </div>
           {noQuantity ? (
@@ -320,30 +324,30 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                   onChange={e => update('minimumText', e.target.value)}
                   maxLength={500}
                   rows={2}
-                  placeholder="Например: открыть учебник и прочитать абзац"
+                  placeholder="Например: прочитать одну страницу"
                   className="mt-1.5 w-full rounded-2xl border border-ink/20 bg-white p-3 font-normal"
                 />
               </label>
               <label className="block text-sm font-semibold">
-                Мой обычный объём
+                Моя цель
                 <textarea
                   value={goalText}
                   onChange={e => update('goalText', e.target.value)}
                   maxLength={500}
                   rows={2}
-                  placeholder="Например: разобрать одно упражнение"
+                  placeholder="Например: прочитать одну главу"
                   className="mt-1.5 w-full rounded-2xl border border-ink/20 bg-white p-3 font-normal"
                 />
               </label>
               <p className="text-xs text-ink/65">
-                При отметке ты сам выбираешь F, M или P по факту. Приложение не оценивает смысл формулировок.
+                Каждый день отмечай, сколько тебе удалось сделать.
               </p>
             </div>
           ) : (
             <div className="space-y-4">
               <div>
                 <label className="block">
-                  <span className="text-sm font-semibold block">Сколько готов делать даже в сложный день?</span>
+                  <span className="text-sm font-semibold block">Сколько ты готов сделать даже в сложный день?</span>
                   <input
                     type="text"
                     inputMode="decimal"
@@ -352,11 +356,11 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                     className="mt-1.5 w-full rounded-2xl border border-ink/20 bg-white px-4 py-3 outline-none focus:border-teal-700 tabular-nums"
                   />
                 </label>
-                <span className="text-xs text-teal-800 font-semibold mt-1 block">Минимум · M</span>
+                <span className="text-xs text-teal-800 font-semibold mt-1 block">Мой минимум</span>
               </div>
               <div>
                 <label className="block">
-                  <span className="text-sm font-semibold block">А сколько хочешь делать, когда всё идёт по плану?</span>
+                  <span className="text-sm font-semibold block">Сколько ты хочешь делать в обычный день?</span>
                   <input
                     type="text"
                     inputMode="decimal"
@@ -365,7 +369,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                     className="mt-1.5 w-full rounded-2xl border border-ink/20 bg-white px-4 py-3 outline-none focus:border-teal-700 tabular-nums"
                   />
                 </label>
-                <span className="text-xs text-orange-700 font-semibold mt-1 block">Обычная цель · F</span>
+                <span className="text-xs text-orange-700 font-semibold mt-1 block">Моя цель</span>
               </div>
               {minNum > goalNum && minNum > 0 && goalNum > 0 && (
                 <div role="alert" className="text-sm text-red-700 font-semibold">
@@ -422,7 +426,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
       {step === 5 && (
         <StepFrame
           title="Когда будем это делать?"
-          subtitle="Редкий график не создаёт пропусков — отмечай только нужные дни."
+          subtitle="Выбери дни, в которые хочешь выполнять привычку. Остальные дни считаются отдыхом."
           step={step}
           total={totalSteps}
           onBack={back}
@@ -496,6 +500,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                   placeholder="Europe/Moscow"
                   className="mt-1.5 w-full rounded-2xl border border-ink/20 bg-white px-4 py-3 font-normal"
                 />
+                {timezone.trim() && <span className="mt-1 block text-xs text-ink/55">{timezoneLabel(timezone.trim())}</span>}
               </label>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {ZONE_PRESETS.map(z => (
@@ -507,20 +512,20 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                       timezone === z.zone ? 'bg-teal-700 text-white border-teal-700' : 'bg-white/80 border-ink/15 text-ink/75'
                     }`}
                   >
-                    {z.label}
+                    {timezoneLabel(z.zone)}
                   </button>
                 ))}
               </div>
             </div>
 
             <label className="block text-sm font-semibold">
-              После какого события удобно делать? <span className="font-normal text-ink/50">(необязательно)</span>
+              К какому ежедневному действию привяжем привычку? <span className="font-normal text-ink/50">(необязательно)</span>
               <input
                 aria-label="Событие-опора"
                 maxLength={300}
                 value={anchorEvent}
                 onChange={e => setAnchorEvent(e.target.value)}
-                placeholder="Например: после утреннего кофе"
+                placeholder="Например: после завтрака или перед сном"
                 className="mt-1.5 w-full rounded-2xl border border-ink/20 bg-white px-4 py-3 outline-none focus:border-teal-700 font-normal"
               />
             </label>
@@ -559,7 +564,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
       {step === 6 && (
         <StepFrame
           title="Кто отправится в путь с тобой?"
-          subtitle="Кошечка или робот показывают твой ритм на 5 стадиях. Можно отключить игровые реакции в любой момент."
+          subtitle="Выбери своего героя. Вместе с твоими ежедневными действиями он будет расти, исследовать мир и находить новые предметы."
           step={step}
           total={totalSteps}
           onBack={back}
@@ -568,8 +573,8 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
         >
           <div className="grid grid-cols-2 gap-3 min-[390px]:gap-4 mb-4">
             {[
-              { kind: 'robot' as CharacterKind, img: robot.stage1, name: 'Робот', desc: 'Спокойный исследователь' },
-              { kind: 'cat' as CharacterKind, img: cat.stage1, name: 'Кошечка', desc: 'Уютная авантюристка' },
+              { kind: 'robot' as CharacterKind, img: robot.stage1, name: 'Робот', desc: 'Любопытный исследователь' },
+              { kind: 'cat' as CharacterKind, img: cat.stage1, name: 'Кошечка', desc: 'Независимая авантюристка' },
             ].map(c => (
               <button
                 key={c.kind}
@@ -590,7 +595,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
               </button>
             ))}
           </div>
-          <label className="block text-sm font-semibold mb-1.5">Имя героя</label>
+          <label className="block text-sm font-semibold mb-1.5">Как назовём твоего героя?</label>
           <input
             aria-label="Имя героя"
             maxLength={60}
@@ -600,7 +605,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
           />
           <label className="flex gap-3 items-center text-sm rounded-2xl border border-ink/10 bg-white/80 p-3 cursor-pointer">
             <input type="checkbox" checked={heroEnabled} onChange={e => setHeroEnabled(e.target.checked)} className="w-5 h-5 accent-teal-700" />
-            <span>Показывать героя и игровые реакции</span>
+            <span>Играть вместе с героем</span>
           </label>
         </StepFrame>
       )}
@@ -619,25 +624,25 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
             )}
             <div className="text-center mt-2">
               <Badge tone="teal">{sphere}</Badge>
-              <h2 className="text-2xl min-[390px]:text-3xl font-black mt-2">План готов</h2>
+              <h2 className="text-2xl min-[390px]:text-3xl font-black mt-2">Твой план готов!</h2>
             </div>
             <div className="card p-4 mt-4 space-y-2.5 text-sm">
               <div><span className="text-ink/60">Привычка:</span> <b className="text-ink">{habitName || 'Моя привычка'}</b></div>
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <div className="rounded-xl bg-teal-50 border border-teal-100 p-2.5">
-                  <div className="text-[11px] font-bold text-teal-800">Минимум · M</div>
+                  <div className="text-[11px] font-bold text-teal-800">Мой минимум</div>
                   <div className="font-bold mt-0.5">{noQuantity ? minimumText : `${minNum} ${unit}`}</div>
                 </div>
                 <div className="rounded-xl bg-orange-50 border border-orange-100 p-2.5">
-                  <div className="text-[11px] font-bold text-orange-700">Обычный объём · F</div>
+                  <div className="text-[11px] font-bold text-orange-700">Моя цель</div>
                   <div className="font-bold mt-0.5">{noQuantity ? goalText : `${goalNum} ${unit}`}</div>
                 </div>
               </div>
-              <div><span className="text-ink/60">Расписание:</span> <b>{days.map(d => WEEKDAYS.find(w => w.d === d)?.label).filter(Boolean).join(', ')}</b></div>
-              <div><span className="text-ink/60">Начало:</span> {startDate} · {timezone}</div>
+              <div><span className="text-ink/60">Дни выполнения:</span> <b>{days.map(d => WEEKDAYS.find(w => w.d === d)?.label).filter(Boolean).join(', ')}</b></div>
+              <div><span className="text-ink/60">Начинаем</span> <b>{formatDateShort(startDate)}</b></div>
               {anchorEvent.trim() && <div><span className="text-ink/60">Удобный момент:</span> {anchorEvent.trim()}</div>}
             </div>
-            <PrimaryButton onClick={finish} disabled={!canContinue} className="mt-5">Сохранить мой план</PrimaryButton>
+            <PrimaryButton onClick={finish} disabled={!canContinue} className="mt-5">Начать мой путь</PrimaryButton>
             <GhostButton onClick={back} className="mt-2.5 w-full">Назад</GhostButton>
           </div>
         </div>

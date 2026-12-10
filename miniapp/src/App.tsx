@@ -12,6 +12,7 @@ import Progress from './screens/Progress';
 import Profile from './screens/Profile';
 import ErrorBoundary from './components/ErrorBoundary';
 import { SegmentedControl } from './components/ui';
+import { testToolsEnabled } from './labels';
 
 const GoalsSection = lazy(() => import('./screens/GoalsSection'));
 const LifeSection = lazy(() => import('./screens/LifeSection'));
@@ -74,19 +75,21 @@ function Shell() {
 
   return (
     <div className="app-shell" data-motion={state.settings.animations ? 'on' : 'off'}>
-      <div
-        role="status"
-        className="bg-cream-dark/60 border-b border-ink/5 text-ink/55 text-[11px] leading-snug text-center py-1 px-3 font-medium"
-      >
-        Тестовая версия ·{' '}
-        {cloud.phase === 'local'
-          ? 'данные на устройстве'
-          : cloud.phase === 'connected' && cloud.pending === 0
-            ? 'сохранено на сервере'
-            : cloud.pending
-              ? `на устройстве, в очереди: ${cloud.pending}`
-              : cloud.message}
-      </div>
+      {testToolsEnabled() && (
+        <div
+          role="status"
+          className="bg-cream-dark/60 border-b border-ink/5 text-ink/55 text-[11px] leading-snug text-center py-1 px-3 font-medium"
+        >
+          Тестовая версия ·{' '}
+          {cloud.phase === 'local'
+            ? 'данные на устройстве'
+            : cloud.phase === 'connected' && cloud.pending === 0
+              ? 'сохранено на сервере'
+              : cloud.pending
+                ? `на устройстве, в очереди: ${cloud.pending}`
+                : cloud.message}
+        </div>
+      )}
       <div className="scroll-area">
         {tab === 'home' && <Home />}
         {tab === 'path' && <MyPath />}

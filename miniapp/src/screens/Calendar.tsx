@@ -6,6 +6,10 @@ import { Badge, Card, Disclosure, GhostButton, InlineConfirm, ModalSheet, Primar
 import { planAt, validLocalDate } from '../schedule';
 import { eventsOnDate, LIFE_EVENT_LABELS } from '../goals';
 import { icons } from '../data/assets';
+import { checkLabel, formatDateRu, formatDateShort } from '../labels';
+import type { CheckStatus } from '../types';
+
+const CHECK_MARKS: Record<CheckStatus, string> = { F: '✓', M: '✓', P: '±', S: '✕' };
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
@@ -177,7 +181,7 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
               <button
                 key={date}
                 type="button"
-                aria-label={`${date}: ${entryCheck ?? (date >= today ? 'план или отдых' : isScheduled(habit, date, state.pausedUntil, state.transfers) ? 'U нет отметки' : 'нет обязательства')}`}
+                aria-label={`${formatDateRu(date)}: ${entryCheck ? checkLabel(entryCheck) : date >= today ? 'план или отдых' : isScheduled(habit, date, state.pausedUntil, state.transfers) ? 'нет отметки' : 'нет обязательства'}`}
                 aria-pressed={selectedDate === date}
                 onClick={() => {
                   setSelectedDate(date);
@@ -190,7 +194,7 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
               >
                 <span className="font-bold tabular-nums leading-none">{parseInt(date.slice(-2), 10)}</span>
                 <span className="text-[10px] leading-none mt-0.5 font-semibold">
-                  {entryCheck ?? (habitTransfers(date) ? '→' : '\u00A0')}
+                  {entryCheck ? CHECK_MARKS[entryCheck] : habitTransfers(date) ? '→' : '\u00A0'}
                 </span>
                 {hasEvent && (
                   <span
@@ -208,13 +212,13 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
         <div className="mt-3 pt-2 border-t border-ink/8">
           <Disclosure summary="Обозначения цветов" className="!border-0 !bg-transparent">
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-1 text-[11px] text-ink/70">
-              <Legend color="bg-teal-700" text="M · минимум" />
-              <Legend color="bg-orange-500" text="F · полная цель" />
-              <Legend color="bg-amber-100 border border-amber-300" text="P · ниже минимума" />
-              <Legend color="bg-stone-200" text="S · не было" />
-              <Legend color="bg-violet-100" text="→ · перенос" />
+              <Legend color="bg-teal-700" text="минимум выполнен" />
+              <Legend color="bg-orange-500" text="цель выполнена" />
+              <Legend color="bg-amber-100 border border-amber-300" text="выполнено частично" />
+              <Legend color="bg-stone-200" text="не получилось" />
+              <Legend color="bg-violet-100" text="перенос" />
               <Legend color="bg-ink/8" text="отдых по плану" />
-              <Legend color="bg-white border border-dashed border-ink/35" text="U · нет отметки" />
+              <Legend color="bg-white border border-dashed border-ink/35" text="нет отметки" />
               <Legend color="bg-sky-100" text="пауза" />
             </div>
           </Disclosure>
@@ -224,12 +228,12 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
       {selectedDate && selectedPlan && (
         <Card className="p-4 space-y-3 animate-fade-up">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-black text-base text-ink tabular-nums">{selectedDate}</h2>
-            <Badge tone="neutral">План v{selectedPlan.version}</Badge>
+            <h2 className="font-black text-base text-ink">{formatDateRu(selectedDate)}</h2>
+            <Badge tone="neutral">План на этот день</Badge>
           </div>
 
           <p className="text-xs text-ink/70">
-            Минимум: <b>{selectedPlan.noQuantity ? selectedPlan.minimumText || 'минимальная версия' : `${selectedPlan.targetMin} ${selectedPlan.unit}`}</b> · Обычный объём:{' '}
+            Минимум: <b>{selectedPlan.noQuantity ? selectedPlan.minimumText || 'минимальная версия' : `${selectedPlan.targetMin} ${selectedPlan.unit}`}</b> · Цель:{' '}
             <b>{selectedPlan.noQuantity ? selectedPlan.goalText || 'обычная версия' : `${selectedPlan.targetGoal} ${selectedPlan.unit}`}</b>.
           </p>
 
@@ -241,14 +245,14 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
 
           <p className="text-sm font-medium text-ink">
             {habitEntries[selectedDate]
-              ? `Сохранено: ${habitEntries[selectedDate].check} · ${selectedPlan.noQuantity ? (habitEntries[selectedDate].check === 'F' ? selectedPlan.goalText || 'обычная версия' : habitEntries[selectedDate].check === 'M' ? selectedPlan.minimumText || 'минимальная версия' : habitEntries[selectedDate].check === 'P' ? 'ниже минимума' : 'действия не было') : `${habitEntries[selectedDate].value} ${selectedPlan.unit}`}`
+              ? `Сохранено: ${checkLabel(habitEntries[selectedDate].check)} · ${selectedPlan.noQuantity ? (habitEntries[selectedDate].check === 'F' ? selectedPlan.goalText || 'обычная версия' : habitEntries[selectedDate].check === 'M' ? selectedPlan.minimumText || 'минимальная версия' : habitEntries[selectedDate].check === 'P' ? 'ниже минимума' : 'действия не было') : `${habitEntries[selectedDate].value} ${selectedPlan.unit}`}`
               : habitTransfers(selectedDate)
-                ? `Перенесено на ${habitTransfers(selectedDate)}`
+                ? `Перенесено на ${formatDateRu(habitTransfers(selectedDate))}`
                 : !isScheduled(habit, selectedDate, state.pausedUntil, state.transfers)
                   ? 'Нет обязательства: отдых или пауза.'
                   : selectedDate >= today
-                    ? 'День ещё не закрыт, отсутствие отметки не является U.'
-                    : 'U: результат неизвестен — это не ноль и не стыдный пропуск.'}
+                    ? 'День ещё не закрыт, отметки пока нет.'
+                    : 'Нет отметки: результат неизвестен — это не ноль и не пропуск.'}
           </p>
 
           {habitEntries[selectedDate]?.note && (
@@ -262,13 +266,13 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
               {selectedPlan.noQuantity ? (
                 <div className="flex flex-wrap gap-2">
                   <GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: selectedDate, check: 'M' })}>
-                    M минимум
+                    Минимум выполнен
                   </GhostButton>
                   <GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: selectedDate, check: 'F' })}>
-                    F обычный объём
+                    Цель выполнена
                   </GhostButton>
                   <GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: selectedDate, check: 'P' })}>
-                    P ниже минимума
+                    Выполнено частично
                   </GhostButton>
                 </div>
               ) : (
@@ -299,7 +303,7 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
 
               <div className="flex flex-wrap gap-2">
                 <GhostButton onClick={() => dispatch({ type: 'LOG_CHECK', habitId: habit.id, date: selectedDate, check: 'S' })}>
-                  S действия не было
+                  Не получилось
                 </GhostButton>
                 {habitEntries[selectedDate] && (
                   <InlineConfirm
@@ -327,7 +331,7 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
               <div className="space-y-1.5 pt-1">
                 {(habitRevisions[selectedDate] ?? []).map((entry, i) => (
                   <p className="text-xs text-ink/75 tabular-nums" key={i}>
-                    <b>{entry.check}</b> · {entry.value} · план v{entry.planVersion} · {entry.recordedAt}
+                    <b>{checkLabel(entry.check)}</b> · {entry.value} · {entry.recordedAt.slice(0, 16).replace('T', ' ')}
                   </p>
                 ))}
               </div>
@@ -342,7 +346,7 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
           <div className="font-bold text-ink truncate">{habit.name}</div>
           <div className="text-xs text-ink/65 mt-0.5 tabular-nums">
             За месяц: <b>{monthStats.done}</b> из <b>{monthStats.planned}</b> запланированных дней
-            (F={monthStats.full}, M={monthStats.min}, P={monthStats.attempts}, S={monthStats.skipped}, U={monthStats.unknown}).
+            (цель {monthStats.full}, минимум {monthStats.min}, частично {monthStats.attempts}, не получилось {monthStats.skipped}, без отметки {monthStats.unknown}).
           </div>
           <div className="text-xs text-ink/55 mt-0.5 tabular-nums">
             {lastStats.planned ? `Прошлая неделя: ${lastStats.done}/${lastStats.planned}.` : 'За прошлую неделю пока нет данных.'}
@@ -354,12 +358,12 @@ export default function CalendarScreen({ hideHabitSelector = false }: { hideHabi
         open={transferOpen}
         onClose={() => setTransferOpen(false)}
         title="Перенести обязательство"
-        subtitle={selectedDate ? `С даты ${selectedDate} на дату не раньше сегодня` : undefined}
+        subtitle={selectedDate ? `С ${formatDateShort(selectedDate)} на дату не раньше сегодня` : undefined}
       >
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2">
-            <GhostButton onClick={() => confirmTransfer(today)}>На сегодня ({today.slice(5)})</GhostButton>
-            <GhostButton onClick={() => confirmTransfer(addLocalDays(today, 1))}>На завтра ({addLocalDays(today, 1).slice(5)})</GhostButton>
+            <GhostButton onClick={() => confirmTransfer(today)}>На сегодня ({formatDateShort(today)})</GhostButton>
+            <GhostButton onClick={() => confirmTransfer(addLocalDays(today, 1))}>На завтра ({formatDateShort(addLocalDays(today, 1))})</GhostButton>
           </div>
           <label className="block">
             <span className="text-sm font-semibold text-ink">Целевая дата</span>

@@ -4,7 +4,7 @@ import { Badge, Card, ProgressBar } from '../components/ui';
 
 const STAGES = [
   { stage: 1, name: 'Старт', active: 0, text: 'Герой появляется рядом с первой привычкой.' },
-  { stage: 2, name: 'Первый ритм', active: 15, text: 'После 15 уникальных дней с F или M.' },
+  { stage: 2, name: 'Первый ритм', active: 15, text: 'После 15 уникальных дней с выполненным минимумом или целью.' },
   { stage: 3, name: 'Закрепление', active: 30, text: 'Считаются дни, а не число привычек за день.' },
   { stage: 4, name: 'Устойчивость', active: 60, text: 'Герой меняется вместе с регулярностью.' },
   { stage: 5, name: 'Маршрут', active: 90, text: 'Финальная стадия по активным дням.' },
@@ -44,7 +44,7 @@ export default function Path() {
 
       <Card className="p-4 space-y-2">
         <div className="flex justify-between gap-2 text-sm font-semibold">
-          <span>Активные дни (F/M)</span>
+          <span>Активные дни</span>
           <span className="text-ink/65 tabular-nums">{days}/90</span>
         </div>
         <ProgressBar value={days} max={90} barClass="bg-teal-600" />

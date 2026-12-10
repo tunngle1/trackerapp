@@ -33,7 +33,7 @@ export default async function run(page, ui) {
   assert(recoveryCode.length >= 8);
 
   await page.getByRole('button', { name: 'Сегодня', exact: true }).click();
-  await page.getByRole('button', { name: 'F · полностью', exact: true }).click();
+  await page.getByRole('button', { name: 'Цель выполнена', exact: true }).click();
   console.log('LOCAL after click:', JSON.stringify(await page.evaluate(() => ({ entries: JSON.parse(localStorage.getItem('mewego-state-v1'))?.entries, cloud: localStorage.getItem('mewego-cloud-v1') }))));
   let remote = null;
   for (let i = 0; i < 30; i++) {

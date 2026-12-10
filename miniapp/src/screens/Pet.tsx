@@ -19,7 +19,7 @@ const DECOR_ITEMS = [
 
 const SHOP_ITEMS = [
   { icon: icons.shell, name: 'Ракушка друга', desc: 'Декор комнаты' },
-  { icon: icons.spring, name: 'Пружина энергии', desc: 'Предпросмотр' },
+  { icon: icons.spring, name: 'Пружина энергии', desc: 'Пока недоступно' },
   { icon: icons.maple, name: 'Осенний лист', desc: 'Редкий декор' },
   { icon: icons.crystal, name: 'Кристалл пути', desc: 'Особый предмет' },
 ];
@@ -54,11 +54,11 @@ export default function Pet() {
 
       <Card className="p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="font-bold text-ink">Предпросмотр предметов</div>
+          <div className="font-bold text-ink">Предметы для твоего мира</div>
           <span className="text-xs font-bold text-amber-700 tabular-nums">{state.coins} монет</span>
         </div>
         <p className="text-xs text-ink/60">
-          Размещение в комнате откроется после 90 дней и готовности инвентаря. Сейчас монеты не списываются.
+          Эти предметы появятся в следующих версиях — сейчас они показаны для примера и монеты не списываются.
         </p>
         <div className="grid grid-cols-2 gap-2">
           {SHOP_ITEMS.map(item => (
@@ -73,8 +73,11 @@ export default function Pet() {
         </div>
       </Card>
 
-      <Disclosure summary="Коллекция находок (12)">
-        <div className="grid grid-cols-4 gap-2 pt-2">
+      <Disclosure summary="Мои находки (0)">
+        <p className="text-xs text-ink/65 pt-2 pb-1">
+          Здесь появятся предметы, которые герой найдёт в путешествии. Эта механика ещё в разработке — ниже только примеры будущих находок.
+        </p>
+        <div className="grid grid-cols-4 gap-2 pt-1 opacity-45">
           {DECOR_ITEMS.map(item => (
             <div key={item.name} className="flex flex-col items-center gap-1 rounded-xl bg-cream-dark/40 p-2 text-center">
               <img src={item.icon} alt={item.name} className="w-8 h-8 object-contain" />
@@ -84,7 +87,7 @@ export default function Pet() {
         </div>
       </Disclosure>
 
-      <Disclosure summary={`Альбом образов · ${kind === 'robot' ? 'МиВиГо' : 'Пушок'}`}>
+      <Disclosure summary="История развития героя">
         <div className="grid grid-cols-3 gap-2 pt-2">
           {(kind === 'robot'
             ? [robot.stage1, robot.stage2, robot.stage3, robot.stage3Alt, robot.stage4, robot.stage4Alt, robot.stage5, robot.stage5Alt, robot.sportRoute]

@@ -4,6 +4,13 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Card, Disclosure, GhostButton, InlineConfirm, ModalSheet, PrimaryButton, ProgressBar, SegmentedControl } from '../components/ui';
 import { downloadJson } from '../export';
+import { formatDateRu, formatMonthRu, timezoneLabel } from '../labels';
+
+const CURRENCY_LABELS: Record<Currency, string> = {
+  RUB: '₽ — Российский рубль',
+  USD: '$ — Доллар США',
+  EUR: '€ — Евро',
+};
 import {
   CURRENCIES, PURCHASE_STATUS_LABELS, TRANSACTION_LABELS, categoryNet, commitmentPaid, financeToday, goalBalance, money,
   monthSummary, parseMoney, planKey, validateFinance,
@@ -167,8 +174,8 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
           <Card className="p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h1 className="text-xl font-black text-ink">Мои деньги</h1>
-              <span className="text-xs text-ink/55">Не банк · без XP</span>
             </div>
+            <p className="text-xs text-ink/60">Добровольные записи, а не банковский баланс. Они не влияют на XP и игру.</p>
 
             <div className="grid grid-cols-[44px_1fr_44px] gap-2 items-end">
               <button
@@ -179,20 +186,9 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
-              <Field label="Месяц">
-                <input
-                  aria-label="Месяц"
-                  className={fieldClass}
-                  type="month"
-                  value={month}
-                  onChange={e => {
-                    if (e.target.value) {
-                      setMonth(e.target.value);
-                      setEditing(null);
-                    }
-                  }}
-                />
-              </Field>
+              <div className="text-center font-black text-lg text-ink" aria-label="Месяц">
+                {formatMonthRu(month)}
+              </div>
               <button
                 type="button"
                 aria-label="Следующий месяц"
@@ -213,7 +209,7 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
                   value={currency}
                   onChange={e => { setCurrency(e.target.value as Currency); setEditing(null); }}
                 >
-                  {CURRENCIES.map(c => <option key={c}>{c}</option>)}
+                  {CURRENCIES.map(c => <option key={c} value={c}>{CURRENCY_LABELS[c]}</option>)}
                 </select>
               </Field>
             </div>
@@ -228,7 +224,7 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
 
           {future && (
             <Card className="p-3.5 bg-amber-50 border-amber-200 text-sm text-amber-950">
-              Будущий месяц: доступен только план, фактических операций ещё нет.
+              Запланируй доходы, расходы и платежи на этот месяц.
             </Card>
           )}
           {message && (
@@ -244,10 +240,10 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
                 className="inline-flex items-center justify-center gap-2"
               >
                 <Plus className="w-5 h-5 shrink-0" />
-                <span>Записать доход или расход</span>
+                <span>Добавить операцию</span>
               </PrimaryButton>
               {!summary.rows.length ? (
-                <Card className="p-5 text-center text-sm text-ink/70">Записей пока нет.</Card>
+                <Card className="p-5 text-center text-sm text-ink/70">Добавь первый доход или расход.</Card>
               ) : (
                 <Card className="p-4">
                   <dl className="divide-y divide-ink/8">
@@ -280,17 +276,29 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
               )}
 
               <Card className="p-4 space-y-3">
-                <h2 className="text-base font-black text-ink">План рядом с фактом</h2>
+                <h2 className="text-base font-black text-ink">План и факт</h2>
                 <div className="text-sm space-y-1.5">
                   <div>
-                    <span className="text-ink/65">Доход:</span> план{' '}
-                    <b>{plan?.income == null ? 'не задан' : money(plan.income, currency)}</b> · записано{' '}
-                    <b>{summary.rows.length ? money(summary.income, currency) : 'нет записей'}</b>.
+                    {plan?.income == null && 'План доходов ещё не задан. '}
+                    {!summary.rows.length && 'Поступления пока не записаны.'}
+                    {(plan?.income != null || summary.rows.length > 0) && (
+                      <>
+                        <span className="text-ink/65">Доход:</span> план{' '}
+                        <b>{plan?.income == null ? 'не задан' : money(plan.income, currency)}</b>
+                        {summary.rows.length > 0 && <> · записано <b>{money(summary.income, currency)}</b></>}.
+                      </>
+                    )}
                   </div>
                   <div>
-                    <span className="text-ink/65">Расходы:</span> план{' '}
-                    <b>{summary.limit === null ? 'не задан' : money(summary.limit, currency)}</b> · факт{' '}
-                    <b>{summary.rows.length ? money(summary.net, currency) : 'нет записей'}</b>.
+                    {summary.limit === null && 'План расходов ещё не задан. '}
+                    {!summary.rows.length && 'Расходы пока не записаны.'}
+                    {(summary.limit !== null || summary.rows.length > 0) && (
+                      <>
+                        <span className="text-ink/65">Расходы:</span> план{' '}
+                        <b>{summary.limit === null ? 'не задан' : money(summary.limit, currency)}</b>
+                        {summary.rows.length > 0 && <> · факт <b>{money(summary.net, currency)}</b></>}.
+                      </>
+                    )}
                   </div>
                 </div>
                 {summary.limit !== null && summary.limit > 0 && summary.rows.length > 0 && (
@@ -345,13 +353,13 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
               <Card className="p-4 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base font-black text-ink">Сравнение с прошлым месяцем</h2>
-                  {isCurrentIncomplete && <Badge tone="amber">Месяц не завершён ({elapsedDay} из {totalDaysInMonth} дн.)</Badge>}
+                  {isCurrentIncomplete && <Badge tone="amber">Текущий месяц ещё не завершён</Badge>}
                 </div>
                 {(() => {
                   const prevMonth = shiftMonth(month, -1);
                   const prev = monthSummary(finance, prevMonth, currency);
                   if (!prev.rows.length) {
-                    return <p className="text-sm text-ink/65">За {prevMonth} записей нет — сравнивать не с чем.</p>;
+                    return <p className="text-sm text-ink/65">Пока недостаточно данных для сравнения с прошлым месяцем.</p>;
                   }
                   const delta = (now: number, before: number) => {
                     const d = now - before;
@@ -366,7 +374,7 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
                       )}
                       <div className="divide-y divide-ink/10 text-sm">
                         <div className="flex flex-wrap justify-between gap-2 py-2.5">
-                          <span className="text-ink/75">Доходы: {prevMonth} → {month}</span>
+                          <span className="text-ink/75">Доходы: {formatMonthRu(prevMonth)} → {formatMonthRu(month)}</span>
                           <b className="tabular-nums">{money(prev.income, currency)} → {money(summary.income, currency)} ({delta(summary.income, prev.income)})</b>
                         </div>
                         <div className="flex flex-wrap justify-between gap-2 py-2.5">
@@ -388,8 +396,8 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
               </Card>
 
               <Card className="p-4 space-y-2.5">
-                <h2 className="text-base font-black text-ink">Плановые платежи</h2>
-                {!commitments.length && <p className="text-sm text-ink/65">На этот месяц платежи не запланированы.</p>}
+                <h2 className="text-base font-black text-ink">Предстоящие платежи</h2>
+                {!commitments.length && <p className="text-sm text-ink/65">Нет запланированных платежей на этот месяц.</p>}
                 {commitments.map(c => <CommitmentRow key={c.id} finance={finance} commitment={c} />)}
               </Card>
 
@@ -429,7 +437,7 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
               </Disclosure>
 
               {!rows.length ? (
-                <Card className="p-4 text-sm text-ink/65">Записей пока нет.</Card>
+                <Card className="p-4 text-sm text-ink/65">Добавь первый доход или расход.</Card>
               ) : (
                 <ul className="space-y-3">
                   {rows.map(t => (
@@ -442,7 +450,7 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
                           <b className="text-base tabular-nums">{money(t.amount, t.currency)}</b>
                         </div>
                         <p className="text-xs text-ink/65 tabular-nums">
-                          {t.date} · {finance.categories.find(c => c.id === t.categoryId)?.name ?? 'Без категории'} · версия {t.revision}
+                          {formatDateRu(t.date)} · {finance.categories.find(c => c.id === t.categoryId)?.name ?? 'Без категории'} · версия {t.revision}
                         </p>
                         {t.note && <p className="break-words text-sm text-ink/85">{t.note}</p>}
                         <div className="flex flex-wrap gap-2 pt-1">
@@ -466,7 +474,7 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
                           <div className="space-y-1 pt-1 text-xs text-ink/75">
                             {finance.transactionRevisions.filter(r => r.id === t.id).map(r => (
                               <p key={r.revision}>
-                                v{r.revision} · {r.date} · {TRANSACTION_LABELS[r.kind]} · {money(r.amount, r.currency)} · {r.note}
+                                v{r.revision} · {formatDateRu(r.date)} · {TRANSACTION_LABELS[r.kind]} · {money(r.amount, r.currency)} · {r.note}
                               </p>
                             ))}
                             <p className="font-semibold">Текущая версия: {t.revision}</p>
@@ -484,10 +492,10 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
                     .filter(t => t.deleted && t.date.startsWith(month) && t.currency === currency)
                     .map(t => (
                       <div key={t.id} className="rounded-xl bg-cream-dark/40 p-2.5 text-xs space-y-1">
-                        <div>{t.date} · {TRANSACTION_LABELS[t.kind]} · {money(t.amount, currency)} · удалена в v{t.revision}</div>
+                        <div>{formatDateRu(t.date)} · {TRANSACTION_LABELS[t.kind]} · {money(t.amount, currency)} · удалена в v{t.revision}</div>
                         {finance.transactionRevisions.filter(r => r.id === t.id).map(r => (
                           <p key={r.revision} className="text-ink/65">
-                            v{r.revision} · {r.date} · {money(r.amount, r.currency)} · {r.note}
+                            v{r.revision} · {formatDateRu(r.date)} · {money(r.amount, r.currency)} · {r.note}
                           </p>
                         ))}
                       </div>
@@ -647,9 +655,9 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
             </div>
           )}
 
-          <Disclosure summary="Экспорт и настройки раздела">
+          <Disclosure summary="Настройки и экспорт данных">
             <div className="space-y-3 pt-2">
-              <Disclosure summary={`Часовой пояс: ${finance.timezone}`}>
+              <Disclosure summary={`Часовой пояс: ${timezoneLabel(finance.timezone)}`}>
                 <TimezoneForm current={finance.timezone} onSave={timezone => commit({ type: 'timezone', timezone })} />
               </Disclosure>
               <GhostButton onClick={exportMonth} className="w-full">
@@ -667,7 +675,7 @@ export default function Finance({ onBack }: { onBack?: () => void }) {
             open={Boolean(editing)}
             onClose={() => { setEditing(null); setPrefillPurchase(null); }}
             title={editing && editing !== 'new' ? 'Исправить операцию' : 'Новая операция'}
-            subtitle={`${month} · ${currency}`}
+            subtitle={`${formatMonthRu(month)} · ${CURRENCY_LABELS[currency]}`}
           >
             {editing && (
               <TransactionForm
@@ -787,7 +795,7 @@ function TransactionForm({
               .filter(t => !t.deleted && ['expense', 'goal_purchase'].includes(t.kind) && t.currency === draft.currency)
               .map(t => (
                 <option key={t.id} value={t.id}>
-                  {t.date} · {money(t.amount, t.currency)} · {t.note || 'Расход'}
+                  {formatDateRu(t.date)} · {money(t.amount, t.currency)} · {t.note || 'Расход'}
                 </option>
               ))}
           </select>
@@ -1014,7 +1022,7 @@ function CommitmentRow({ finance, commitment: c }: { finance: FinanceState; comm
         <b className="break-words">{c.name}</b>
         <Badge tone={tone}>{status}</Badge>
       </div>
-      <p className="text-xs text-ink/65 tabular-nums">Срок: {c.dueDate}</p>
+      <p className="text-xs text-ink/65">Срок: {formatDateRu(c.dueDate)}</p>
       <p className="text-xs tabular-nums">
         План <b>{money(c.amount, c.currency)}</b> · подтверждено <b>{money(paid, c.currency)}</b> · осталось по плану{' '}
         <b>{money(Math.max(0, c.amount - paid), c.currency)}</b>
@@ -1106,7 +1114,7 @@ function AllocationForm({ finance, commitment, onSave }: { finance: FinanceState
               .filter(t => !t.deleted && ['expense', 'goal_purchase'].includes(t.kind) && t.currency === commitment.currency)
               .map(t => (
                 <option value={t.id} key={t.id}>
-                  {t.date} · {money(t.amount, t.currency)} · {t.note || 'Расход'}
+                  {formatDateRu(t.date)} · {money(t.amount, t.currency)} · {t.note || 'Расход'}
                 </option>
               ))}
           </select>
@@ -1242,9 +1250,10 @@ function TimezoneForm({ current, onSave }: { current: string; onSave: (text: str
         onSave(value.trim());
       }}
     >
-      <Field label="Часовой пояс IANA">
+      <Field label="Часовой пояс">
         <input className={fieldClass} value={value} onChange={e => setValue(e.target.value)} required />
       </Field>
+      {value.trim() && <p className="text-xs text-ink/65">{timezoneLabel(value.trim())}</p>}
       <div className="flex flex-wrap gap-1.5">
         {FINANCE_ZONES.map(z => (
           <button
@@ -1255,7 +1264,7 @@ function TimezoneForm({ current, onSave }: { current: string; onSave: (text: str
               value === z.zone ? 'bg-teal-700 text-white border-teal-700' : 'bg-white border-ink/15 text-ink/75'
             }`}
           >
-            {z.label}
+            {timezoneLabel(z.zone)}
           </button>
         ))}
       </div>

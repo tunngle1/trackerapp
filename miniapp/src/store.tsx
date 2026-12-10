@@ -428,7 +428,7 @@ function resultMessage(habit: Habit, entries: AppState['entries'], date: string,
   const { from, to } = currentWeekBounds();
   const week = planStats(habit, entries[habit.id] ?? {}, from, to);
   if (entry.check === 'S') return 'Отсутствие действия сохранено как честная отметка. Завтра можно выбрать минимум или изменить план.';
-  if (entry.check === 'P') return habit.noQuantity ? 'Действие ниже минимальной версии сохранено как P, без игрового зачёта.' : `Сегодня записано ${formatUnit(entry.value, habit)}. Объём сохранён, но минимум не засчитан.`;
+  if (entry.check === 'P') return habit.noQuantity ? 'Действие ниже минимальной версии сохранено как частичное выполнение, без игрового зачёта.' : `Сегодня записано ${formatUnit(entry.value, habit)}. Объём сохранён, но минимум не засчитан.`;
   if (entry.check === 'F') return `Полная цель готова. Это ${completed}-й зачётный день в твоём маршруте.`;
   return `Минимум готов. На этой неделе выполнено ${week.done} из ${week.elapsedPlanned} наступивших запланированных дней.`;
 }

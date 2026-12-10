@@ -2,6 +2,7 @@ import { useStore, currentWeekBounds, planStats } from '../store';
 import { intervalStats, localInsights } from '../analytics';
 import { Badge, Card, ProgressBar } from '../components/ui';
 import { scenes, stageImage } from '../data/assets';
+import { formatDateRu } from '../labels';
 
 function previousPeriod(from: string, days: number) {
   const start = new Date(from);
@@ -156,7 +157,7 @@ export default function Progress() {
             </div>
             <div className="text-xs text-ink/65 leading-relaxed space-y-1">
               <div>
-                Планка достигнута в <b className="tabular-nums">{interval.f + interval.m}</b> из <b className="tabular-nums">{interval.n}</b> дней. Разброс границ L–H показывает долю неизвестных отметок U, это не доверительный интервал.
+                Планка достигнута в <b className="tabular-nums">{interval.f + interval.m}</b> из <b className="tabular-nums">{interval.n}</b> дней. Разброс границ L–H показывает долю дней без отметки, это не доверительный интервал.
               </div>
               <div>
                 Всего за всё время: <b>{totalDone}</b> дней с зачётом, из них полная цель — <b>{totalFull}</b>.
@@ -194,7 +195,7 @@ export default function Progress() {
           <div className="space-y-2">
             {reflections.map(r => (
               <div key={r.date} className="rounded-2xl bg-cream-dark/50 border border-ink/10 p-3 text-sm space-y-1">
-                <div className="text-xs font-bold text-ink/55 tabular-nums">{r.date}</div>
+                <div className="text-xs font-bold text-ink/55">{formatDateRu(r.date)}</div>
                 {r.gratitude && <div><b>Себе:</b> {r.gratitude}</div>}
                 {r.contribution && <div><b>Другим:</b> {r.contribution}</div>}
               </div>

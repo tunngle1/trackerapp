@@ -5,9 +5,11 @@ import { useTelegram } from '../telegram';
 import { icons, stateImage } from '../data/assets';
 import { Badge, Card, GhostButton, ModalSheet, PrimaryButton, ProgressBar, StatChip, StatusHelpGuide } from '../components/ui';
 import DailyReflection from './DailyReflection';
+import { HomeScreenPrompt } from '../components/HomeScreen';
 import { characterLine, contextForBarrier } from '../data/content';
 import type { BarrierKind, DayEntry, Habit } from '../types';
 import { planAt, validLocalDate, nextScheduledDate } from '../schedule';
+import { CHECK_LABELS, formatDateRu, formatDateShort } from '../labels';
 import { eventsOnDate, LIFE_EVENT_LABELS } from '../goals';
 
 const REASONS: { key: BarrierKind; title: string; advice: string }[] = [
@@ -60,13 +62,13 @@ function CustomResultSheet({
 
   const previewText =
     previewCheck === 'F'
-      ? `F — полная цель (${formatUnit(parsed, plan)}, +10 XP и +1 монета)`
+      ? `Цель выполнена (${formatUnit(parsed, plan)}, +10 XP и +1 монета)`
       : previewCheck === 'M'
-        ? `M — минимум засчитан (${formatUnit(parsed, plan)}, +10 XP и +1 монета)`
+        ? `Минимум выполнен (${formatUnit(parsed, plan)}, +10 XP и +1 монета)`
         : previewCheck === 'P'
-          ? `P — ниже минимума (${formatUnit(parsed, plan)}, факт без XP)`
+          ? `Выполнено частично (${formatUnit(parsed, plan)}, факт без XP)`
           : previewCheck === 'S'
-            ? 'S — действия не было (честная отметка, без XP)'
+            ? 'Не получилось (честная отметка, без XP)'
             : '';
 
   const bump = (delta: number) => {
@@ -174,12 +176,12 @@ function TransferSheet({
       open={open}
       onClose={onClose}
       title="Перенести действие"
-      subtitle={`${habitName} · с ${fromDate}. Это останется тем же обязательством, а не пропуском.`}
+      subtitle={`${habitName} · с ${formatDateShort(fromDate)}. Это останется тем же обязательством, а не пропуском.`}
     >
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-2">
-          <GhostButton onClick={() => handleConfirm(tomorrow)}>На завтра ({tomorrow.slice(5)})</GhostButton>
-          <GhostButton onClick={() => handleConfirm(afterTomorrow)}>Через 2 дня ({afterTomorrow.slice(5)})</GhostButton>
+          <GhostButton onClick={() => handleConfirm(tomorrow)}>На завтра ({formatDateShort(tomorrow)})</GhostButton>
+          <GhostButton onClick={() => handleConfirm(afterTomorrow)}>Через 2 дня ({formatDateShort(afterTomorrow)})</GhostButton>
         </div>
 
         <label className="block">
@@ -261,7 +263,7 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
             {plan.anchorEvent ? ` · ${plan.anchorEvent}` : ''}
           </div>
         </div>
-        {check && <Badge tone={checkTone(check)} className="shrink-0">Готово: {check}</Badge>}
+        {check && <Badge tone={checkTone(check)} className="shrink-0">{CHECK_LABELS[check]}</Badge>}
       </div>
 
       {showFactBox && entry && (
@@ -285,7 +287,7 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
       <div className="grid gap-2.5 grid-cols-2 max-[340px]:grid-cols-1">
         <button
           type="button"
-          aria-label="M · минимум"
+          aria-label="Минимум выполнен"
           onClick={() => (plan.noQuantity ? logCheck('M') : logToday(plan.targetMin, note.trim() || undefined))}
           className={`min-h-[68px] rounded-2xl bg-teal-700 hover:bg-teal-800 px-3 py-3 text-white active:scale-[0.98] transition shadow-sm flex flex-col items-center justify-center text-center ${
             check === 'M' ? 'ring-3 ring-teal-300' : ''
@@ -302,7 +304,7 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
 
         <button
           type="button"
-          aria-label="F · полностью"
+          aria-label="Цель выполнена"
           onClick={() => (plan.noQuantity ? logCheck('F') : logToday(plan.targetGoal, note.trim() || undefined))}
           className={`min-h-[68px] rounded-2xl bg-orange-500 hover:bg-orange-600 px-3 py-3 text-white active:scale-[0.98] transition shadow-sm flex flex-col items-center justify-center text-center ${
             check === 'F' ? 'ring-3 ring-orange-200' : ''
@@ -322,12 +324,12 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
         {plan.noQuantity ? (
           <button
             type="button"
-            aria-label="P · действие ниже минимума"
+            aria-label="Выполнено частично"
             onClick={() => logCheck('P')}
             className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-2.5 py-2 text-xs font-semibold text-ink/80 hover:bg-cream-dark/60 transition inline-flex items-center justify-center gap-1.5"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 shrink-0 text-amber-700" />
-            <span>Ниже минимума (P)</span>
+            <span>Выполнено частично</span>
           </button>
         ) : (
           <button
@@ -336,18 +338,18 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
             className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-2.5 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-50 transition inline-flex items-center justify-center gap-1.5"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-            <span>Свой результат / P</span>
+            <span>Свой результат</span>
           </button>
         )}
 
         <button
           type="button"
-          aria-label="S · не было"
+          aria-label="Не получилось"
           onClick={() => logCheck('S')}
           className="min-h-11 rounded-xl border border-ink/12 bg-cream-dark/35 px-2.5 py-2 text-xs font-semibold text-ink/75 hover:bg-stone-100 transition inline-flex items-center justify-center gap-1.5"
         >
           <XCircle className="w-3.5 h-3.5 shrink-0 text-stone-500" />
-          <span>Не было (S)</span>
+          <span>Не получилось</span>
         </button>
 
         {!entry && (
@@ -394,7 +396,7 @@ function HabitToday({ habit, entry, date }: { habit: Habit; entry?: DayEntry; da
       <div className="flex items-center justify-between gap-2 text-xs text-ink/50 pt-1">
         <button type="button" onClick={() => setHelpOpen(true)} className="inline-flex items-center gap-1 underline underline-offset-4 py-1 hover:text-ink">
           <HelpCircle className="w-3.5 h-3.5" />
-          <span>Что значат M, F, P, S?</span>
+          <span>Что значат отметки?</span>
         </button>
         {entry && (
           <button
@@ -505,6 +507,8 @@ export default function Home() {
         </div>
       </div>
 
+      <HomeScreenPrompt />
+
       {todayEvents.length > 0 && (
         <div className="rounded-2xl bg-sky-50 border border-sky-200 px-3.5 py-2.5 text-xs text-sky-950">
           <b>Контекст дня:</b> {todayEvents.map(ev => `${ev.title} (${LIFE_EVENT_LABELS[ev.category]})`).join(', ')}
@@ -516,7 +520,7 @@ export default function Home() {
           <div className="font-bold text-ink">Действует пауза</div>
           <p className="text-sm text-ink/70">
             {state.pausedUntil && state.pausedUntil.from <= today && today <= state.pausedUntil.to
-              ? `Весь трекер на паузе до ${state.pausedUntil.to}.`
+              ? `Весь трекер на паузе до ${formatDateRu(state.pausedUntil.to)}.`
               : `Пауза активна для ${pausedHabits} привычки.`}{' '}
             История сохранена. Управление — во вкладке «Ещё».
           </p>
@@ -529,7 +533,7 @@ export default function Home() {
           </p>
           {nextDate && (
             <p className="text-xs font-semibold text-teal-800">
-              Следующий день по плану: {formatRuDate(nextDate)} ({nextDate}).
+              Следующий день по плану: {formatRuDate(nextDate)}.
             </p>
           )}
         </Card>
@@ -616,7 +620,7 @@ export default function Home() {
             <b>Серия:</b> {state.streak} дн. · <b>Заморозок:</b> {state.streakFreezes} (автоматически защищают серию при пропуске; новая начисляется за каждые 7 дней).
           </p>
           <p>
-            <b>Награда за отметку:</b> +10 XP и +1 монета за выполненное обязательство F или M. Отметки P, S и внеплановые действия сохраняются без игровой награды.
+            <b>Награда за отметку:</b> +10 XP и +1 монета за выполненный минимум или цель. Частичные отметки, «не получилось» и внеплановые действия сохраняются без игровой награды.
           </p>
           <p>
             <b>Энергия:</b> тратится на вечернюю вылазку после 18:00, когда закрыты все дела дня (+10 XP и +2 монеты).

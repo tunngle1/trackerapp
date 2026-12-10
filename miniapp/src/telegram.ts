@@ -14,6 +14,8 @@ declare global {
         disableVerticalSwipes?: () => void;
         setHeaderColor?: (color: string) => void;
         setBackgroundColor?: (color: string) => void;
+        addToHomeScreen?: () => void;
+        checkHomeScreenStatus?: (callback: (status: string) => void) => void;
         HapticFeedback?: { impactOccurred: (s: 'light' | 'medium' | 'heavy') => void };
       };
     };
