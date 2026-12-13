@@ -29,7 +29,7 @@ export async function createSubscriptionInvoice(repo: Repository, accountId: str
   if (!providerToken) throw new ApiError(503, 'PAYMENTS_NOT_CONFIGURED', 'Платёжный провайдер ещё не подключён на сервере.');
   const payload = `sub:${accountId}:${randomUUID()}`;
   await repo.createPendingPayment(randomUUID(), accountId, payload, SUBSCRIPTION_PRICE_KOPEKS);
-  const result = await botApi('createInvoiceLink', {
+  const invoice: Record<string, unknown> = {
     title: 'WeMeGo Treker — подписка на 30 дней',
     description: 'Полный доступ к трекеру, привычкам, целям, финансам и игровому миру на 30 дней.',
     payload,
@@ -37,7 +37,11 @@ export async function createSubscriptionInvoice(repo: Repository, accountId: str
     currency: 'RUB',
     prices: [{ label: 'Подписка WeMeGo Treker, 30 дней', amount: SUBSCRIPTION_PRICE_KOPEKS }],
     max_tip_amount: 0,
-    provider_data: JSON.stringify({
+  };
+  // Чек 54-ФЗ: включается через PAYMENT_RECEIPT=1 после настройки фискализации в ЮKassa.
+  // Без неё provider_data вызывает PROVIDER_ACCOUNT_TIMEOUT при открытии счёта.
+  if (process.env.PAYMENT_RECEIPT === '1') {
+    invoice.provider_data = JSON.stringify({
       receipt: {
         items: [{
           description: 'Подписка WeMeGo Treker, 30 дней',
@@ -48,8 +52,9 @@ export async function createSubscriptionInvoice(repo: Repository, accountId: str
           payment_subject: 'service',
         }],
       },
-    }),
-  });
+    });
+  }
+  const result = await botApi('createInvoiceLink', invoice);
   return { invoiceUrl: String(result) };
 }
 
