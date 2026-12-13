@@ -19,6 +19,7 @@ export default function SubscriptionCard() {
   const [busy, setBusy] = useState(false);
 
   const connected = cloud.phase === 'connected' || cloud.phase === 'syncing' || tgSession;
+  const price = info?.priceLabel ?? '499 ₽';
 
   // Sesión silenciosa ligada al usuario de Telegram: sin ella no hay cuenta para la suscripción.
   useEffect(() => {
@@ -75,7 +76,7 @@ export default function SubscriptionCard() {
     <Card className="p-4 min-[390px]:p-5 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-bold text-lg text-ink">Подписка</h2>
-        <Badge tone={info?.active ? 'teal' : 'neutral'}>{info?.active ? 'Активна' : '499 ₽ / 30 дней'}</Badge>
+        <Badge tone={info?.active ? 'teal' : 'neutral'}>{info?.active ? 'Активна' : `${price} / 30 дней`}</Badge>
       </div>
       {info?.active && (
         <p className="text-sm text-ink/70">
@@ -110,7 +111,7 @@ export default function SubscriptionCard() {
             <>
               <PrimaryButton onClick={pay} disabled={busy} className="w-full">
                 <Crown className="w-4 h-4 shrink-0" />
-                <span>{busy ? 'Открываем оплату…' : 'Оформить подписку — 499 ₽'}</span>
+                <span>{busy ? 'Открываем оплату…' : `Оформить подписку — ${price}`}</span>
               </PrimaryButton>
               {invoiceLink !== '' && (
                 <GhostButton onClick={() => openTgLink(invoiceLink)} className="w-full">

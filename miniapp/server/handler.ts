@@ -117,7 +117,11 @@ export function createHandler(database: () => Promise<Database> = configuredData
         return send(200, await handleTelegramUpdate(repo, req, body as never));
       }
       const accountId = await repo.authenticate(token);
-      if (method === 'GET' && path === '/api/subscription') return send(200, await repo.subscription(accountId));
+      if (method === 'GET' && path === '/api/subscription') {
+        const { subscriptionPriceLabel, paymentsEnabled } = await import('./payments');
+        const sub = await repo.subscription(accountId);
+        return send(200, { ...sub, priceLabel: subscriptionPriceLabel(), configured: paymentsEnabled() });
+      }
       if (method === 'POST' && path === '/api/subscription-invoice') {
         const { createSubscriptionInvoice } = await import('./payments');
         return send(200, await createSubscriptionInvoice(repo, accountId));

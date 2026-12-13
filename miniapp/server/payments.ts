@@ -5,6 +5,13 @@ import type { Repository } from './repository';
 
 export const SUBSCRIPTION_PRICE_KOPEKS = 499_00;
 export const SUBSCRIPTION_DAYS = 30;
+const starsPrice = () => {
+  const n = Number(process.env.SUBSCRIPTION_STARS_PRICE);
+  return Number.isSafeInteger(n) && n > 0 ? n : 300;
+};
+const useStars = () => process.env.PAYMENT_CURRENCY === 'XTR';
+export const subscriptionPriceLabel = () => useStars() ? `${starsPrice()} ⭐` : '499 ₽';
+export const paymentsEnabled = () => useStars() || Boolean(process.env.PAYMENT_PROVIDER_TOKEN);
 
 /** Вызов Bot API. Ошибки провайдера не раскрываются клиенту. */
 async function botApi(method: string, body: Record<string, unknown>): Promise<unknown> {
@@ -25,22 +32,31 @@ async function botApi(method: string, body: Record<string, unknown>): Promise<un
 }
 
 export async function createSubscriptionInvoice(repo: Repository, accountId: string): Promise<{ invoiceUrl: string }> {
-  const providerToken = process.env.PAYMENT_PROVIDER_TOKEN;
-  if (!providerToken) throw new ApiError(503, 'PAYMENTS_NOT_CONFIGURED', 'Платёжный провайдер ещё не подключён на сервере.');
   const payload = `sub:${accountId}:${randomUUID()}`;
-  await repo.createPendingPayment(randomUUID(), accountId, payload, SUBSCRIPTION_PRICE_KOPEKS);
+  let amount = SUBSCRIPTION_PRICE_KOPEKS;
   const invoice: Record<string, unknown> = {
     title: 'WeMeGo Treker — подписка на 30 дней',
     description: 'Полный доступ к трекеру, привычкам, целям, финансам и игровому миру на 30 дней.',
     payload,
-    provider_token: providerToken,
-    currency: 'RUB',
-    prices: [{ label: 'Подписка WeMeGo Treker, 30 дней', amount: SUBSCRIPTION_PRICE_KOPEKS }],
     max_tip_amount: 0,
   };
+  if (useStars()) {
+    // Telegram Stars — единственный канал для цифровых товаров на iOS; provider_token не нужен.
+    amount = starsPrice();
+    invoice.provider_token = '';
+    invoice.currency = 'XTR';
+    invoice.prices = [{ label: 'Подписка WeMeGo Treker, 30 дней', amount }];
+  } else {
+    const providerToken = process.env.PAYMENT_PROVIDER_TOKEN;
+    if (!providerToken) throw new ApiError(503, 'PAYMENTS_NOT_CONFIGURED', 'Платёжный провайдер ещё не подключён на сервере.');
+    invoice.provider_token = providerToken;
+    invoice.currency = 'RUB';
+    invoice.prices = [{ label: 'Подписка WeMeGo Treker, 30 дней', amount }];
+  }
+  await repo.createPendingPayment(randomUUID(), accountId, payload, amount);
   // Чек 54-ФЗ: включается через PAYMENT_RECEIPT=1 после настройки фискализации в ЮKassa.
   // Без неё provider_data вызывает PROVIDER_ACCOUNT_TIMEOUT при открытии счёта.
-  if (process.env.PAYMENT_RECEIPT === '1') {
+  if (!useStars() && process.env.PAYMENT_RECEIPT === '1') {
     invoice.provider_data = JSON.stringify({
       receipt: {
         items: [{
@@ -76,7 +92,9 @@ export async function handleTelegramUpdate(repo: Repository, req: IncomingMessag
   verifySecret(req);
   if (update.pre_checkout_query) {
     const q = update.pre_checkout_query;
-    const valid = q.invoice_payload.startsWith('sub:') && q.currency === 'RUB' && q.total_amount === SUBSCRIPTION_PRICE_KOPEKS;
+    const valid = q.invoice_payload.startsWith('sub:') && (
+      (q.currency === 'RUB' && q.total_amount === SUBSCRIPTION_PRICE_KOPEKS) ||
+      (q.currency === 'XTR' && q.total_amount === starsPrice()));
     await botApi('answerPreCheckoutQuery', valid
       ? { pre_checkout_query_id: q.id, ok: true }
       : { pre_checkout_query_id: q.id, ok: false, error_message: 'Заказ не найден или изменился. Открой счёт заново.' });
