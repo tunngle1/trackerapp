@@ -44,6 +44,18 @@ export default function SubscriptionCard() {
     } catch { /* оставляем прежнее состояние */ }
   };
 
+  const cancel = async () => {
+    if (!window.confirm('Отключить подписку? Доступ к полной версии закончится сразу.')) return;
+    setBusy(true);
+    try {
+      setInfo(await subscriptionApi.cancel());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось отключить подписку.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Card className="p-4 min-[390px]:p-5 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -68,9 +80,14 @@ export default function SubscriptionCard() {
       {connected && (
         <>
           {info?.active ? (
-            <GhostButton onClick={() => toggleRenew(!info.autoRenew)} className="w-full">
-              <span>{info.autoRenew ? 'Отключить автопродление' : 'Включить автопродление'}</span>
-            </GhostButton>
+            <>
+              <GhostButton onClick={() => toggleRenew(!info.autoRenew)} className="w-full">
+                <span>{info.autoRenew ? 'Отключить автопродление' : 'Включить автопродление'}</span>
+              </GhostButton>
+              <GhostButton onClick={cancel} disabled={busy} className="w-full text-red-700">
+                <span>Отключить подписку</span>
+              </GhostButton>
+            </>
           ) : (
             <PrimaryButton onClick={pay} disabled={busy} className="w-full">
               <Crown className="w-4 h-4 shrink-0" />

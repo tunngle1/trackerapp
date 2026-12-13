@@ -92,6 +92,10 @@ export class Repository {
       autoRenew: Boolean(row?.auto_renew),
     };
   }
+  async revokeSubscription(id: string) {
+    await this.db.query(`UPDATE mewego_subscriptions SET active=false,expires_at=null,auto_renew=false,updated_at=now() WHERE account_id=$1`, [id]);
+    return this.subscription(id);
+  }
   async setAutoRenew(id: string, enabled: boolean) {
     await this.db.query(`INSERT INTO mewego_subscriptions(account_id,auto_renew) VALUES ($1,$2)
       ON CONFLICT (account_id) DO UPDATE SET auto_renew=$2,updated_at=now()`, [id, enabled]);

@@ -246,3 +246,11 @@ test('telegram payment webhook rejects missing secret and credits 30 days idempo
   assert.equal(new Date(subAfter.data.expiresAt).getTime(), firstExpiry);
   delete process.env.TELEGRAM_WEBHOOK_SECRET;
 });
+
+test('subscription can be revoked with confirmation', async () => {
+  const a = await onboarded();
+  assert.equal((await request('subscription', { method: 'DELETE', cookie: a.cookie, body: {} })).status, 422);
+  await db.query(`INSERT INTO mewego_subscriptions(account_id,active,expires_at) VALUES ($1,true,now()+interval '30 days')`, [a.data.accountId]);
+  const r = await request('subscription', { method: 'DELETE', cookie: a.cookie, body: { confirm: 'CANCEL MY SUBSCRIPTION' } });
+  assert.equal(r.data.active, false); assert.equal(r.data.expiresAt, null); assert.equal(r.data.autoRenew, false);
+});

@@ -113,6 +113,10 @@ export function createHandler(database: () => Promise<Database> = configuredData
         const { createSubscriptionInvoice } = await import('./payments');
         return send(200, await createSubscriptionInvoice(repo, accountId));
       }
+      if (method === 'DELETE' && path === '/api/subscription') {
+        if (body.confirm !== 'CANCEL MY SUBSCRIPTION') throw new ApiError(422, 'CONFIRMATION_REQUIRED', 'Подтверди отключение подписки.');
+        return send(200, await repo.revokeSubscription(accountId));
+      }
       if (method === 'POST' && path === '/api/subscription-autorenew') {
         onlyKeys(body, ['enabled']);
         if (typeof body.enabled !== 'boolean') throw new ApiError(422, 'INVALID_FLAG', 'Нужен флаг автопродления.');

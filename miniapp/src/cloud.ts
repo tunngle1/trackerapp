@@ -33,6 +33,7 @@ export const subscriptionApi = {
   status: () => jsonRequest('subscription') as unknown as Promise<SubscriptionInfo>,
   invoice: () => jsonRequest('subscription-invoice', {}) as unknown as Promise<{ invoiceUrl: string }>,
   setAutoRenew: (enabled: boolean) => jsonRequest('subscription-autorenew', { enabled }) as unknown as Promise<SubscriptionInfo>,
+  cancel: () => jsonRequest('subscription', { confirm: 'CANCEL MY SUBSCRIPTION' }, 'DELETE') as unknown as Promise<SubscriptionInfo>,
 };
 export class CloudBridge {
   private meta: Metadata | null = null;
