@@ -15,7 +15,7 @@ export function neonDatabase(url: string): Database {
   };
 }
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const schema: string[] = [
   `CREATE TABLE IF NOT EXISTS mewego_schema_versions (version integer PRIMARY KEY, installed_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS mewego_accounts (
@@ -78,7 +78,18 @@ export const schema: string[] = [
   `CREATE INDEX IF NOT EXISTS mewego_payments_account_idx ON mewego_payments(account_id)`,
   `INSERT INTO mewego_schema_versions(version) VALUES (1) ON CONFLICT DO NOTHING`,
   `INSERT INTO mewego_schema_versions(version) VALUES (2) ON CONFLICT DO NOTHING`,
+  `CREATE TABLE IF NOT EXISTS mewego_activation_codes (
+    id uuid PRIMARY KEY,
+    code text UNIQUE NOT NULL,
+    payment_id text UNIQUE,
+    status text NOT NULL CHECK (status IN ('pending','paid','redeemed')),
+    days integer NOT NULL DEFAULT 30,
+    account_id uuid REFERENCES mewego_accounts(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    paid_at timestamptz, redeemed_at timestamptz
+  )`,
   `INSERT INTO mewego_schema_versions(version) VALUES (3) ON CONFLICT DO NOTHING`,
+  `INSERT INTO mewego_schema_versions(version) VALUES (4) ON CONFLICT DO NOTHING`,
 ];
 
 export async function migrateDatabase(db: Database) {

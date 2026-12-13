@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WeMeGo Treker — оплата подписки</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; background: #fbf5e5; color: #22312e;
+         min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .card { background: #fff; border-radius: 16px; padding: 28px 24px; max-width: 380px; width: 100%;
+          box-shadow: 0 4px 24px rgba(34,49,46,.12); text-align: center; }
+  h1 { font-size: 20px; margin-bottom: 8px; }
+  .sub { font-size: 14px; color: #5c6b68; margin-bottom: 20px; }
+  .price { font-size: 28px; font-weight: 800; color: #0f766e; margin-bottom: 20px; }
+  button { width: 100%; padding: 14px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 700;
+           background: #0f766e; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  .code { font-family: ui-monospace, monospace; font-size: 22px; font-weight: 800; letter-spacing: 1px;
+          background: #f0f9f6; border: 2px dashed #0f766e; border-radius: 12px; padding: 14px;
+          margin: 16px 0; user-select: all; }
+  .hint { font-size: 13px; color: #5c6b68; line-height: 1.5; }
+  .err { color: #b91c1c; font-size: 13px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="card" id="card">Загрузка…</div>
+<script>
+const card = document.getElementById('card');
+const params = new URLSearchParams(location.search);
+const id = params.get('id');
+
+function showError(msg) {
+  card.innerHTML = `<h1>Оплата подписки</h1><p class="sub">Что-то пошло не так</p><p class="err">${msg}</p>`;
+}
+
+async function createPayment() {
+  card.innerHTML = `<h1>Подписка WeMeGo Treker</h1>
+    <p class="sub">Полный доступ на 30 дней</p>
+    <div class="price">499 ₽</div>
+    <button id="pay" disabled>Переходим к оплате…</button>`;
+  try {
+    const r = await fetch('/api/pay-create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.message || 'Сервер недоступен');
+    location.href = d.confirmationUrl;
+  } catch (e) { showError(e.message); }
+}
+
+async function pollStatus() {
+  card.innerHTML = `<h1>Проверяем оплату…</h1><p class="sub">Подождите, подтверждаем платёж</p>`;
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(`/api/pay-status?id=${encodeURIComponent(id)}`);
+      const d = await r.json();
+      if (d.status === 'paid' && d.code) {
+        card.innerHTML = `<h1>Оплата получена!</h1>
+          <p class="sub">Ваш код активации подписки на ${d.days} дней:</p>
+          <div class="code">${d.code}</div>
+          <p class="hint">Скопируйте код и вставьте его в мини-приложении:<br>«Ещё» → «Подписка» → «Активировать код»</p>`;
+        return;
+      }
+      if (d.status === 'redeemed') {
+        card.innerHTML = `<h1>Код уже использован</h1><p class="sub">Эта оплата уже была активирована.</p>`;
+        return;
+      }
+    } catch (e) { /* повторяем */ }
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  showError('Платёж ещё не подтверждён. Если деньги списались — код появится здесь, обновите страницу.');
+}
+
+if (id) pollStatus(); else createPayment();
+</script>
+</body>
+</html>

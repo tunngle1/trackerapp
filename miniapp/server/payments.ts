@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { ApiError } from './domain';
 import type { Repository } from './repository';
@@ -103,6 +103,67 @@ export async function handleTelegramUpdate(repo: Repository, req: IncomingMessag
   const payment = update.message?.successful_payment;
   if (payment && payment.invoice_payload.startsWith('sub:')) {
     await repo.completePayment(payment.invoice_payload, payment.telegram_payment_charge_id, payment.provider_payment_charge_id ?? null, SUBSCRIPTION_DAYS);
+  }
+  return { ok: true };
+}
+
+// ---------- Оплата на сайте через ЮKassa API + код активации ----------
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export function genActivationCode(): string {
+  const bytes = randomBytes(8);
+  const chars = [...bytes].map(b => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+  return `MWG-${chars.slice(0, 4)}-${chars.slice(4)}`;
+}
+
+async function yooKassaApi(path: string, body?: Record<string, unknown>, idempotenceKey?: string): Promise<Record<string, unknown>> {
+  const shopId = process.env.YOOKASSA_SHOP_ID, secret = process.env.YOOKASSA_SECRET_KEY;
+  if (!shopId || !secret) throw new ApiError(503, 'PAYMENTS_NOT_CONFIGURED', 'Оплата на сайте ещё не подключена на сервере.');
+  const res = await fetch(`https://api.yookassa.ru/v3/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      'Authorization': 'Basic ' + Buffer.from(`${shopId}:${secret}`).toString('base64'),
+      'Content-Type': 'application/json',
+      ...(idempotenceKey ? { 'Idempotence-Key': idempotenceKey } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null) as Record<string, unknown> | null;
+  if (!res.ok || !data) {
+    console.error('yookassa_api_error', { path, status: res.status, code: data?.code ?? 'UNKNOWN' });
+    throw new ApiError(502, 'PROVIDER_ERROR', 'Платёжная система временно недоступна. Попробуй позже.');
+  }
+  return data;
+}
+
+/** Создаёт платёж ЮKassa и связанный код активации. Возвращает ссылку на страницу оплаты. */
+export async function createSitePayment(repo: Repository, appOrigin: string): Promise<{ confirmationUrl: string; id: string }> {
+  const codeId = randomUUID();
+  await repo.createActivationCode(codeId, genActivationCode(), SUBSCRIPTION_DAYS);
+  const payment = await yooKassaApi('payments', {
+    amount: { value: '499.00', currency: 'RUB' },
+    confirmation: { type: 'redirect', return_url: `${appOrigin}/pay.html?id=${codeId}` },
+    capture: true,
+    description: 'Подписка WeMeGo Treker на 30 дней',
+    metadata: { code_id: codeId },
+  }, randomUUID());
+  await repo.attachPaymentToCode(codeId, String(payment.id));
+  const confirmation = payment.confirmation as Record<string, unknown> | undefined;
+  const url = String(confirmation?.confirmation_url ?? '');
+  if (!url) throw new ApiError(502, 'PROVIDER_ERROR', 'Платёжная система не вернула ссылку на оплату.');
+  return { confirmationUrl: url, id: codeId };
+}
+
+/** Уведомление ЮKassa: доверяем только факту платежа, перезапрошенному по API. */
+export async function handleYooKassaNotification(repo: Repository, body: Record<string, unknown>): Promise<{ ok: true }> {
+  if (body.event !== 'payment.succeeded') return { ok: true };
+  const obj = body.object as Record<string, unknown> | undefined;
+  const paymentId = String(obj?.id ?? '');
+  if (!paymentId) return { ok: true };
+  const fresh = await yooKassaApi(`payments/${paymentId}`);
+  const meta = fresh.metadata as Record<string, unknown> | undefined;
+  if (fresh.status === 'succeeded' && fresh.paid === true && typeof meta?.code_id === 'string') {
+    await repo.markCodePaid(String(meta.code_id), paymentId);
   }
   return { ok: true };
 }

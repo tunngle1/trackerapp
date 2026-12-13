@@ -67,7 +67,7 @@ export function createHandler(database: () => Promise<Database> = configuredData
     try {
       const path = new URL(req.url ?? '/', 'http://internal').pathname.replace(/\/$/, '');
       const method = req.method ?? 'GET';
-      if (method !== 'GET' && method !== 'HEAD' && path !== '/api/telegram-webhook') assertOrigin(req);
+      if (method !== 'GET' && method !== 'HEAD' && path !== '/api/telegram-webhook' && path !== '/api/yookassa-webhook') assertOrigin(req);
       if (method === 'GET' && path === '/api/health') {
         try {
           const db = await database();
@@ -112,6 +112,20 @@ export function createHandler(database: () => Promise<Database> = configuredData
         const { sessionToken: _, ...result } = created;
         return send(201, result);
       }
+      if (method === 'GET' && path === '/api/pay-status') {
+        const id = uuid(new URL(req.url ?? '/', 'http://internal').searchParams.get('id'));
+        return send(200, await repo.activationStatus(id));
+      }
+      if (method === 'POST' && path === '/api/pay-create') {
+        await repo.limit(`paycreate:${tokenHash(ip)}`, 20, 3600);
+        const { createSitePayment } = await import('./payments');
+        const origin = process.env.APP_ORIGIN || `${secure() ? 'https' : 'http'}://${req.headers.host}`;
+        return send(200, await createSitePayment(repo, origin));
+      }
+      if (method === 'POST' && path === '/api/yookassa-webhook') {
+        const { handleYooKassaNotification } = await import('./payments');
+        return send(200, await handleYooKassaNotification(repo, body));
+      }
       if (method === 'POST' && path === '/api/telegram-webhook') {
         const { handleTelegramUpdate } = await import('./payments');
         return send(200, await handleTelegramUpdate(repo, req, body as never));
@@ -125,6 +139,12 @@ export function createHandler(database: () => Promise<Database> = configuredData
       if (method === 'POST' && path === '/api/subscription-invoice') {
         const { createSubscriptionInvoice } = await import('./payments');
         return send(200, await createSubscriptionInvoice(repo, accountId));
+      }
+      if (method === 'POST' && path === '/api/subscription-activate') {
+        await repo.limit(`redeem:${accountId}`, 10, 3600);
+        onlyKeys(body, ['code']);
+        const code = text(body.code, 24).trim().toUpperCase();
+        return send(200, await repo.redeemCode(accountId, code));
       }
       if (method === 'DELETE' && path === '/api/subscription') {
         if (body.confirm !== 'CANCEL MY SUBSCRIPTION') throw new ApiError(422, 'CONFIRMATION_REQUIRED', 'Подтверди отключение подписки.');

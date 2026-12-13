@@ -15,6 +15,8 @@ export default function SubscriptionCard() {
   const [tgSession, setTgSession] = useState(false);
   const [invoiceLink, setInvoiceLink] = useState('');
   const [payStatus, setPayStatus] = useState('');
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -58,6 +60,20 @@ export default function SubscriptionCard() {
     try {
       setInfo(await subscriptionApi.setAutoRenew(enabled));
     } catch { /* оставляем прежнее состояние */ }
+  };
+
+  const redeem = async () => {
+    const value = code.trim().toUpperCase();
+    if (value === '') return;
+    setBusy(true); setError('');
+    try {
+      setInfo(await subscriptionApi.activate(value));
+      setCode(''); setCodeOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось активировать код.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const cancel = async () => {
@@ -117,6 +133,26 @@ export default function SubscriptionCard() {
                 <GhostButton onClick={() => openTgLink(invoiceLink)} className="w-full">
                   <span>Открыть счёт</span>
                 </GhostButton>
+              )}
+              <GhostButton onClick={() => window.open('/pay.html', '_blank')} className="w-full">
+                <span>Оплатить на сайте → код активации</span>
+              </GhostButton>
+              <GhostButton onClick={() => setCodeOpen(!codeOpen)} className="w-full">
+                <span>Активировать код</span>
+              </GhostButton>
+              {codeOpen && (
+                <div className="flex gap-2">
+                  <input
+                    value={code}
+                    onChange={e => setCode(e.target.value)}
+                    placeholder="MWG-XXXX-XXXX"
+                    autoCapitalize="characters"
+                    className="flex-1 min-w-0 rounded-xl border border-ink/20 bg-white px-3 py-2 text-sm font-mono uppercase"
+                  />
+                  <PrimaryButton onClick={redeem} disabled={busy || code.trim() === ''}>
+                    <span>ОК</span>
+                  </PrimaryButton>
+                </div>
               )}
             </>
           )}

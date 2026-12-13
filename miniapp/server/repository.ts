@@ -136,6 +136,41 @@ export class Repository {
     ) SELECT (SELECT account_id FROM paid) AS paid_account,(SELECT account_id FROM dup) AS duplicate`, [payload, telegramChargeId, providerChargeId, days]);
     return { credited: Boolean(row?.paid_account), accountId: row?.paid_account ?? row?.duplicate ?? null };
   }
+  /** Продлевает подписку аккаунта на days дней от max(now, expires_at). */
+  async creditSubscriptionDays(id: string, days: number) {
+    await this.db.query(`INSERT INTO mewego_subscriptions(account_id,active,expires_at)
+      VALUES ($1,true,now()+interval '1 day'*$2)
+      ON CONFLICT (account_id) DO UPDATE SET active=true,expires_at=GREATEST(now(),mewego_subscriptions.expires_at)+interval '1 day'*$2,updated_at=now()`, [id, days]);
+    return this.subscription(id);
+  }
+  async createActivationCode(id: string, code: string, days: number) {
+    await this.db.query(`INSERT INTO mewego_activation_codes(id,code,status,days) VALUES ($1,$2,'pending',$3)`, [id, code, days]);
+  }
+  async attachPaymentToCode(id: string, paymentId: string) {
+    await this.db.query(`UPDATE mewego_activation_codes SET payment_id=$2 WHERE id=$1`, [id, paymentId]);
+  }
+  /** Статус кода по id (для страницы оплаты). */
+  async activationStatus(id: string) {
+    const [row] = await this.db.query('SELECT code,status,days FROM mewego_activation_codes WHERE id=$1', [id]);
+    if (!row) throw new ApiError(404, 'CODE_NOT_FOUND', 'Код не найден.');
+    return { status: String(row.status), code: String(row.status) === 'paid' ? String(row.code) : null, days: Number(row.days) };
+  }
+  /** Помечает код оплаченным по id платежа ЮKassa. Идемпотентно. */
+  async markCodePaid(codeId: string, paymentId: string) {
+    await this.db.query(`UPDATE mewego_activation_codes SET status='paid',payment_id=$2,paid_at=now()
+      WHERE id=$1 AND status='pending'`, [codeId, paymentId]);
+  }
+  /** Погашает код: привязывает к аккаунту и продлевает подписку. Одноразовый. */
+  async redeemCode(accountId: string, code: string) {
+    const rows = await this.db.query(`UPDATE mewego_activation_codes SET status='redeemed',account_id=$1,redeemed_at=now()
+      WHERE code=$2 AND status='paid' AND account_id IS NULL RETURNING days`, [accountId, code]);
+    if (!rows.length) {
+      const [existing] = await this.db.query('SELECT status FROM mewego_activation_codes WHERE code=$1', [code]);
+      if (!existing) throw new ApiError(404, 'CODE_INVALID', 'Такого кода нет. Проверь написание.');
+      throw new ApiError(409, 'CODE_USED', 'Этот код уже использован.');
+    }
+    return this.creditSubscriptionDays(accountId, Number(rows[0].days));
+  }
   async importAllowed(id: string) {
     const current = await this.load(id);
     const imports = await this.db.query('SELECT account_id FROM mewego_imports WHERE account_id=$1', [id]);

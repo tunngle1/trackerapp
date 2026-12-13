@@ -33,7 +33,7 @@ async function onboarded() { const a = await create(); const r = await action(a,
 
 test('database migrations are repeatable', async () => {
   await migrateDatabase(db);
-  assert.equal((await db.query('SELECT version FROM mewego_schema_versions')).length, 3);
+  assert.equal((await db.query('SELECT version FROM mewego_schema_versions')).length, 4);
 });
 test('health verifies database without exposing connection information', async () => {
   const r = await request('health');
@@ -210,7 +210,7 @@ test('subscription endpoints require auth and autorenew persists', async () => {
   assert.equal((await request('subscription')).status, 401);
   const a = await onboarded();
   const empty = await request('subscription', { cookie: a.cookie });
-  assert.deepEqual(empty.data, { active: false, expiresAt: null, autoRenew: false });
+  assert.equal(empty.data.active, false); assert.equal(empty.data.expiresAt, null); assert.equal(empty.data.autoRenew, false);
   const on = await request('subscription-autorenew', { method: 'POST', cookie: a.cookie, body: { enabled: true } });
   assert.equal(on.data.autoRenew, true);
   const off = await request('subscription-autorenew', { method: 'POST', cookie: a.cookie, body: { enabled: false } });
@@ -253,4 +253,26 @@ test('subscription can be revoked with confirmation', async () => {
   await db.query(`INSERT INTO mewego_subscriptions(account_id,active,expires_at) VALUES ($1,true,now()+interval '30 days')`, [a.data.accountId]);
   const r = await request('subscription', { method: 'DELETE', cookie: a.cookie, body: { confirm: 'CANCEL MY SUBSCRIPTION' } });
   assert.equal(r.data.active, false); assert.equal(r.data.expiresAt, null); assert.equal(r.data.autoRenew, false);
+});
+
+test('activation codes: paid code redeems once and credits 30 days', async () => {
+  const a = await onboarded(), b = await onboarded();
+  const codeId = randomUUID(), code = 'MWG-TEST-1234';
+  await db.query(`INSERT INTO mewego_activation_codes(id,code,status,days) VALUES ($1,$2,'paid',30)`, [codeId, code]);
+  assert.equal((await request('subscription-activate', { method: 'POST', cookie: a.cookie, body: {} })).status, 422);
+  const bad = await request('subscription-activate', { method: 'POST', cookie: a.cookie, body: { code: 'MWG-NOPE-0000' } });
+  assert.equal(bad.status, 404);
+  const ok = await request('subscription-activate', { method: 'POST', cookie: a.cookie, body: { code } });
+  assert.equal(ok.data.active, true);
+  const exp = new Date(ok.data.expiresAt).getTime();
+  assert(exp > Date.now() + 25 * 86400 * 1000 && exp < Date.now() + 35 * 86400 * 1000);
+  const reuse = await request('subscription-activate', { method: 'POST', cookie: b.cookie, body: { code } });
+  assert.equal(reuse.status, 409);
+  const pendingId = randomUUID();
+  await db.query(`INSERT INTO mewego_activation_codes(id,code,status,days) VALUES ($1,'MWG-PEND-7777','pending',30)`, [pendingId]);
+  assert.equal((await request(`pay-status?id=${pendingId}`)).data.code, null);
+  await db.query(`UPDATE mewego_activation_codes SET status='paid',paid_at=now() WHERE id=$1`, [pendingId]);
+  const st = await request(`pay-status?id=${pendingId}`);
+  assert.equal(st.data.code, 'MWG-PEND-7777');
+  assert.equal((await request('pay-status?id=00000000-0000-4000-8000-000000000000')).status, 404);
 });
