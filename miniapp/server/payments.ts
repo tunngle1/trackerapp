@@ -140,15 +140,31 @@ async function yooKassaApi(path: string, body?: Record<string, unknown>, idempot
 export async function createSitePayment(repo: Repository, appOrigin: string): Promise<{ confirmationUrl: string; id: string }> {
   const codeId = randomUUID();
   await repo.createActivationCode(codeId, genActivationCode(), SUBSCRIPTION_DAYS);
-  const payment = await yooKassaApi('payments', {
+  const payment: Record<string, unknown> = {
     amount: { value: '499.00', currency: 'RUB' },
     confirmation: { type: 'redirect', return_url: `${appOrigin}/pay.html?id=${codeId}` },
     capture: true,
     description: 'Подписка WeMeGo Treker на 30 дней',
     metadata: { code_id: codeId },
-  }, randomUUID());
-  await repo.attachPaymentToCode(codeId, String(payment.id));
-  const confirmation = payment.confirmation as Record<string, unknown> | undefined;
+  };
+  // Чек 54-ФЗ для магазинов с онлайн-кассой: PAYMENT_RECEIPT=1 + RECEIPT_EMAIL (контакт покупателя).
+  const receiptEmail = process.env.RECEIPT_EMAIL;
+  if (process.env.PAYMENT_RECEIPT === '1' && receiptEmail) {
+    payment.receipt = {
+      customer: { email: receiptEmail },
+      items: [{
+        description: 'Подписка WeMeGo Treker на 30 дней',
+        quantity: 1,
+        amount: { value: '499.00', currency: 'RUB' },
+        vat_code: 1,
+        payment_mode: 'full_payment',
+        payment_subject: 'service',
+      }],
+    };
+  }
+  const created = await yooKassaApi('payments', payment, randomUUID());
+  await repo.attachPaymentToCode(codeId, String(created.id));
+  const confirmation = created.confirmation as Record<string, unknown> | undefined;
   const url = String(confirmation?.confirmation_url ?? '');
   if (!url) throw new ApiError(502, 'PROVIDER_ERROR', 'Платёжная система не вернула ссылку на оплату.');
   return { confirmationUrl: url, id: codeId };
