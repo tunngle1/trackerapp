@@ -10,12 +10,22 @@ const fmtExpiry = (iso: string | null) => iso ? formatDateRu(iso.slice(0, 10)) :
 
 export default function SubscriptionCard() {
   const { cloud } = useStore();
-  const { openInvoice } = useTelegram();
+  const { openInvoice, inTelegram, user } = useTelegram();
   const [info, setInfo] = useState<SubscriptionInfo | null>(null);
+  const [tgSession, setTgSession] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const connected = cloud.phase === 'connected' || cloud.phase === 'syncing';
+  const connected = cloud.phase === 'connected' || cloud.phase === 'syncing' || tgSession;
+
+  // Sesión silenciosa ligada al usuario de Telegram: sin ella no hay cuenta para la suscripción.
+  useEffect(() => {
+    if (!tgSession && !connected && inTelegram && user) {
+      subscriptionApi.telegramLogin(user.id)
+        .then(() => setTgSession(true))
+        .catch(() => setError('No se pudo abrir la sesión de cuenta.'));
+    }
+  }, [connected, inTelegram, user, tgSession]);
 
   const refresh = () => {
     if (!connected) return;
@@ -68,9 +78,12 @@ export default function SubscriptionCard() {
           {info.autoRenew ? ' Автопродление включено — следующее списание в день окончания.' : ''}
         </p>
       )}
-      {!connected && (
+      {!connected && inTelegram && !error && (
+        <p className="text-sm text-ink/70">Полный доступ на 30 дней — подключаем твой аккаунт…</p>
+      )}
+      {!connected && !inTelegram && (
         <p className="text-sm text-ink/70">
-          Полный доступ на 30 дней. Оформление появится после подключения серверного аккаунта.
+          Полный доступ на 30 дней. Оформление появится при открытии в Telegram.
         </p>
       )}
       {connected && !info?.active && (

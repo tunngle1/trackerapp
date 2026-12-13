@@ -80,6 +80,15 @@ export function createHandler(database: () => Promise<Database> = configuredData
       const token = tokenFrom(req);
       const ip = process.env.VERCEL === '1' ? String(req.headers['x-real-ip'] ?? 'unknown') : req.socket.remoteAddress ?? 'local';
       const body = method === 'POST' || method === 'DELETE' ? await readJson(req) : {};
+      if (method === 'POST' && path === '/api/telegram-session') {
+        await repo.limit(`tgsession:${tokenHash(ip)}`, 60, 3600);
+        onlyKeys(body, ['telegramUserId']);
+        const tgId = Number(body.telegramUserId);
+        if (!Number.isSafeInteger(tgId) || tgId <= 0) throw new ApiError(422, 'INVALID_TELEGRAM_USER', 'Identificador de usuario de Telegram inválido.');
+        const login = await repo.telegramLogin(tgId);
+        res.setHeader('Set-Cookie', sessionCookie(login.sessionToken));
+        return send(200, { accountId: login.accountId });
+      }
       if (method === 'POST' && (path === '/api/session' || path === '/api/recovery')) {
         await repo.limit(`session:${tokenHash(ip)}`, 30, 3600);
         if (process.env.APP_ENV === 'production') throw new ApiError(503, 'TEST_MODE_DISABLED', 'Создание тестовых аккаунтов выключено.');

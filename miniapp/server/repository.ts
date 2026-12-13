@@ -29,6 +29,23 @@ export class Repository {
     ]);
     return { accountId: id, revision: 0, state, mode: 'test', sessionToken, recoveryCode };
   }
+  /** Sesión de un usuario real de Telegram: localiza o crea su cuenta sin tocar el estado local. */
+  async telegramLogin(tgUserId: number) {
+    const sessionToken = newToken();
+    const [account] = await this.db.query('SELECT id FROM mewego_accounts WHERE telegram_user_id=$1', [tgUserId]);
+    let id: string;
+    if (account) id = String(account.id);
+    else {
+      id = randomUUID();
+      const state = defaultState(), recoveryCode = `mwg_${newToken()}`;
+      await this.db.transaction([
+        { text: `INSERT INTO mewego_accounts(id,mode,telegram_user_id,recovery_hash) VALUES ($1,'telegram',$2,$3)`, values: [id, tgUserId, tokenHash(recoveryCode)] },
+        { text: 'INSERT INTO mewego_states(account_id,payload) VALUES ($1,$2::jsonb)', values: [id, JSON.stringify(state)] },
+      ]);
+    }
+    await this.db.query(`INSERT INTO mewego_sessions(token_hash,account_id,expires_at) VALUES ($1,$2,now()+interval '30 days')`, [tokenHash(sessionToken), id]);
+    return { accountId: id, sessionToken };
+  }
   async recover(recoveryCode: string) {
     const [account] = await this.db.query('SELECT id FROM mewego_accounts WHERE recovery_hash=$1', [tokenHash(recoveryCode)]);
     if (!account) throw new ApiError(401, 'INVALID_RECOVERY', 'Код восстановления не найден.');
