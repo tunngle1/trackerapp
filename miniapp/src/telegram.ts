@@ -40,6 +40,7 @@ export function useTelegram() {
 
   const openInvoice = (url: string, onStatus?: (status: string) => void) => {
     if (wa?.openInvoice) wa.openInvoice(url, onStatus);
+    else if (wa?.openTelegramLink) wa.openTelegramLink(url);
     else window.open(url, '_blank', 'noopener');
   };
 

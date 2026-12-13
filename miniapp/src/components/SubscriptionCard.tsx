@@ -40,6 +40,7 @@ export default function SubscriptionCard() {
       const { invoiceUrl } = await subscriptionApi.invoice();
       openInvoice(invoiceUrl, status => {
         if (status === 'paid') setTimeout(refresh, 1500);
+        else if (status === 'failed') setError('Оплата не прошла. Попробуй ещё раз.');
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось открыть оплату.');
