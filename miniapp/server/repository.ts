@@ -84,6 +84,37 @@ export class Repository {
   async signOut(token: string) { await this.db.query('DELETE FROM mewego_sessions WHERE token_hash=$1', [tokenHash(token)]); }
   async removeAccount(id: string) { await this.db.query('DELETE FROM mewego_accounts WHERE id=$1', [id]); }
   async ledger(id: string) { return this.db.query('SELECT habit_id,local_date,delta_xp,delta_coins,created_at FROM mewego_game_ledger WHERE account_id=$1 ORDER BY created_at', [id]); }
+  async subscription(id: string) {
+    const [row] = await this.db.query('SELECT active,expires_at,auto_renew FROM mewego_subscriptions WHERE account_id=$1', [id]);
+    return {
+      active: Boolean(row?.active) && !!row?.expires_at && new Date(String(row.expires_at)).getTime() > Date.now(),
+      expiresAt: row?.expires_at ? String(row.expires_at) : null,
+      autoRenew: Boolean(row?.auto_renew),
+    };
+  }
+  async setAutoRenew(id: string, enabled: boolean) {
+    await this.db.query(`INSERT INTO mewego_subscriptions(account_id,auto_renew) VALUES ($1,$2)
+      ON CONFLICT (account_id) DO UPDATE SET auto_renew=$2,updated_at=now()`, [id, enabled]);
+    return this.subscription(id);
+  }
+  async createPendingPayment(paymentId: string, accountId: string, payload: string, amountKopeks: number) {
+    await this.db.query(`INSERT INTO mewego_payments(id,account_id,amount_kopeks,status,invoice_payload) VALUES ($1,$2,$3,'pending',$4)`, [paymentId, accountId, amountKopeks, payload]);
+  }
+  /** Зачисляет 30 дней подписки по успешному платежу. Идемпотентно по telegram_payment_charge_id. */
+  async completePayment(payload: string, telegramChargeId: string, providerChargeId: string | null, days: number) {
+    const [row] = await this.db.query(`WITH paid AS (
+      UPDATE mewego_payments SET status='succeeded',telegram_payment_charge_id=$2,provider_payment_charge_id=$3,paid_at=now()
+      WHERE invoice_payload=$1 AND status='pending' RETURNING account_id
+    ), dup AS (
+      SELECT account_id FROM mewego_payments WHERE telegram_payment_charge_id=$2 AND status='succeeded' AND NOT EXISTS (SELECT 1 FROM paid)
+    ), sub AS (
+      INSERT INTO mewego_subscriptions(account_id,active,expires_at)
+      SELECT account_id,true,now()+interval '1 day'*$4 FROM paid
+      ON CONFLICT (account_id) DO UPDATE SET active=true,expires_at=GREATEST(now(),mewego_subscriptions.expires_at)+interval '1 day'*$4,updated_at=now()
+      RETURNING account_id
+    ) SELECT (SELECT account_id FROM paid) AS paid_account,(SELECT account_id FROM dup) AS duplicate`, [payload, telegramChargeId, providerChargeId, days]);
+    return { credited: Boolean(row?.paid_account), accountId: row?.paid_account ?? row?.duplicate ?? null };
+  }
   async importAllowed(id: string) {
     const current = await this.load(id);
     const imports = await this.db.query('SELECT account_id FROM mewego_imports WHERE account_id=$1', [id]);

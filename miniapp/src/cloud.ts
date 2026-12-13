@@ -27,6 +27,13 @@ async function jsonRequest(path: string, body?: unknown, method = body === undef
   } finally { clearTimeout(timer); }
 }
 export const localCloudStatus = (): CloudStatus => ({ phase: 'local', message: 'Данные только на этом устройстве', pending: 0, accountId: null, revision: 0 });
+
+export interface SubscriptionInfo { active: boolean; expiresAt: string | null; autoRenew: boolean }
+export const subscriptionApi = {
+  status: () => jsonRequest('subscription') as unknown as Promise<SubscriptionInfo>,
+  invoice: () => jsonRequest('subscription/invoice', {}) as unknown as Promise<{ invoiceUrl: string }>,
+  setAutoRenew: (enabled: boolean) => jsonRequest('subscription/autorenew', { enabled }) as unknown as Promise<SubscriptionInfo>,
+};
 export class CloudBridge {
   private meta: Metadata | null = null;
   private remote: Snapshot | null = null;

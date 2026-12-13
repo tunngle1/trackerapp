@@ -15,7 +15,7 @@ export function neonDatabase(url: string): Database {
   };
 }
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const schema: string[] = [
   `CREATE TABLE IF NOT EXISTS mewego_schema_versions (version integer PRIMARY KEY, installed_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS mewego_accounts (
@@ -56,8 +56,29 @@ export const schema: string[] = [
     bucket text NOT NULL, window_start timestamptz NOT NULL, attempts integer NOT NULL,
     PRIMARY KEY (bucket, window_start)
   )`,
+  `CREATE TABLE IF NOT EXISTS mewego_subscriptions (
+    account_id uuid PRIMARY KEY REFERENCES mewego_accounts(id) ON DELETE CASCADE,
+    active boolean NOT NULL DEFAULT false,
+    expires_at timestamptz,
+    auto_renew boolean NOT NULL DEFAULT false,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS mewego_payments (
+    id uuid PRIMARY KEY,
+    account_id uuid NOT NULL REFERENCES mewego_accounts(id) ON DELETE CASCADE,
+    amount_kopeks integer NOT NULL CHECK (amount_kopeks > 0),
+    currency text NOT NULL DEFAULT 'RUB',
+    status text NOT NULL CHECK (status IN ('pending','succeeded','canceled')),
+    invoice_payload text NOT NULL,
+    telegram_payment_charge_id text UNIQUE,
+    provider_payment_charge_id text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    paid_at timestamptz
+  )`,
+  `CREATE INDEX IF NOT EXISTS mewego_payments_account_idx ON mewego_payments(account_id)`,
   `INSERT INTO mewego_schema_versions(version) VALUES (1) ON CONFLICT DO NOTHING`,
   `INSERT INTO mewego_schema_versions(version) VALUES (2) ON CONFLICT DO NOTHING`,
+  `INSERT INTO mewego_schema_versions(version) VALUES (3) ON CONFLICT DO NOTHING`,
 ];
 
 export async function migrateDatabase(db: Database) {

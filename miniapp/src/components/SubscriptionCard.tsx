@@ -1,0 +1,87 @@
+import { useEffect, useState } from 'react';
+import { Crown } from 'lucide-react';
+import { subscriptionApi, type SubscriptionInfo } from '../cloud';
+import { useStore } from '../store';
+import { useTelegram } from '../telegram';
+import { Badge, Card, GhostButton, PrimaryButton } from './ui';
+import { formatDateRu } from '../labels';
+
+const fmtExpiry = (iso: string | null) => iso ? formatDateRu(iso.slice(0, 10)) : null;
+
+export default function SubscriptionCard() {
+  const { cloud } = useStore();
+  const { openInvoice } = useTelegram();
+  const [info, setInfo] = useState<SubscriptionInfo | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const connected = cloud.phase === 'connected' || cloud.phase === 'syncing';
+
+  const refresh = () => {
+    if (!connected) return;
+    subscriptionApi.status().then(setInfo).catch(() => setInfo(null));
+  };
+
+  useEffect(refresh, [connected]);
+
+  const pay = async () => {
+    setBusy(true); setError('');
+    try {
+      const { invoiceUrl } = await subscriptionApi.invoice();
+      openInvoice(invoiceUrl, status => {
+        if (status === 'paid') setTimeout(refresh, 1500);
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось открыть оплату.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleRenew = async (enabled: boolean) => {
+    try {
+      setInfo(await subscriptionApi.setAutoRenew(enabled));
+    } catch { /* оставляем прежнее состояние */ }
+  };
+
+  return (
+    <Card className="p-4 min-[390px]:p-5 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-bold text-lg text-ink">Подписка</h2>
+        <Badge tone={info?.active ? 'teal' : 'neutral'}>{info?.active ? 'Активна' : '499 ₽ / 30 дней'}</Badge>
+      </div>
+      {info?.active && (
+        <p className="text-sm text-ink/70">
+          Действует до {fmtExpiry(info.expiresAt)}.
+          {info.autoRenew ? ' Автопродление включено — следующее списание в день окончания.' : ''}
+        </p>
+      )}
+      {!connected && (
+        <p className="text-sm text-ink/70">
+          Полный доступ на 30 дней. Оформление появится после подключения серверного аккаунта.
+        </p>
+      )}
+      {connected && !info?.active && (
+        <p className="text-sm text-ink/70">Полный доступ на 30 дней — оплата через Telegram.</p>
+      )}
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      {connected && (
+        <>
+          {info?.active ? (
+            <GhostButton onClick={() => toggleRenew(!info.autoRenew)} className="w-full">
+              <span>{info.autoRenew ? 'Отключить автопродление' : 'Включить автопродление'}</span>
+            </GhostButton>
+          ) : (
+            <PrimaryButton onClick={pay} disabled={busy} className="w-full">
+              <Crown className="w-4 h-4 shrink-0" />
+              <span>{busy ? 'Открываем оплату…' : 'Оформить подписку — 499 ₽'}</span>
+            </PrimaryButton>
+          )}
+        </>
+      )}
+      {info?.autoRenew === false && info?.active && (
+        <p className="text-xs text-ink/55">Доступ сохранится до конца оплаченного периода, новые списания запрещены.</p>
+      )}
+    </Card>
+  );
+}

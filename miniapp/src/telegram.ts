@@ -17,6 +17,7 @@ declare global {
         addToHomeScreen?: () => void;
         checkHomeScreenStatus?: (callback: (status: string) => void) => void;
         openTelegramLink?: (url: string) => void;
+        openInvoice?: (url: string, callback?: (status: string) => void) => void;
         HapticFeedback?: { impactOccurred: (s: 'light' | 'medium' | 'heavy') => void };
       };
     };
@@ -37,9 +38,15 @@ export function useTelegram() {
   const inTelegram = Boolean(wa?.initData);
   const user = wa?.initDataUnsafe?.user;
 
+  const openInvoice = (url: string, onStatus?: (status: string) => void) => {
+    if (wa?.openInvoice) wa.openInvoice(url, onStatus);
+    else window.open(url, '_blank', 'noopener');
+  };
+
   return {
     inTelegram,
     user,
+    openInvoice,
     haptic: (style: 'light' | 'medium' | 'heavy' = 'light') =>
       wa?.HapticFeedback?.impactOccurred(style),
   };

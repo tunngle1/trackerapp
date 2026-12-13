@@ -33,7 +33,7 @@ async function onboarded() { const a = await create(); const r = await action(a,
 
 test('database migrations are repeatable', async () => {
   await migrateDatabase(db);
-  assert.equal((await db.query('SELECT version FROM mewego_schema_versions')).length, 2);
+  assert.equal((await db.query('SELECT version FROM mewego_schema_versions')).length, 3);
 });
 test('health verifies database without exposing connection information', async () => {
   const r = await request('health');
@@ -204,4 +204,45 @@ test('server validates and persists wishes, goals, life events, instructions, ra
   assert.equal(r.status, 200); assert.equal(r.data.state.finance.purchases.length, 1);
   const bad = await action(a, { type: 'SAVE_LIFE_EVENT', event: { id: 'e2', title: '', category: 'trip', startDate: '2026-12-10' } }, revision);
   assert.equal(bad.status, 422);
+});
+
+test('subscription endpoints require auth and autorenew persists', async () => {
+  assert.equal((await request('subscription')).status, 401);
+  const a = await onboarded();
+  const empty = await request('subscription', { cookie: a.cookie });
+  assert.deepEqual(empty.data, { active: false, expiresAt: null, autoRenew: false });
+  const on = await request('subscription/autorenew', { method: 'POST', cookie: a.cookie, body: { enabled: true } });
+  assert.equal(on.data.autoRenew, true);
+  const off = await request('subscription/autorenew', { method: 'POST', cookie: a.cookie, body: { enabled: false } });
+  assert.equal(off.data.autoRenew, false);
+});
+
+test('invoice creation requires payments configuration', async () => {
+  const a = await onboarded();
+  const r = await request('subscription/invoice', { method: 'POST', cookie: a.cookie, body: {} });
+  assert.equal(r.status, 503); assert.equal(r.data.code, 'PAYMENTS_NOT_CONFIGURED');
+});
+
+test('telegram payment webhook rejects missing secret and credits 30 days idempotently', async () => {
+  const a = await onboarded();
+  const payload = `sub:${a.data.accountId}:${randomUUID()}`;
+  await db.query(`INSERT INTO mewego_payments(id,account_id,amount_kopeks,status,invoice_payload) VALUES ($1,$2,49900,'pending',$3)`, [randomUUID(), a.data.accountId, payload]);
+  const noSecret = await request('payments/telegram', { method: 'POST', body: {} });
+  assert.equal(noSecret.status, 503);
+  process.env.TELEGRAM_WEBHOOK_SECRET = 'wh-test';
+  const wrong = await fetch(`${base}/api/payments/telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'nope' }, body: JSON.stringify({}) });
+  assert.equal(wrong.status, 401);
+  const update = { message: { successful_payment: { invoice_payload: payload, telegram_payment_charge_id: 'tg-charge-1', provider_payment_charge_id: 'prov-1', total_amount: 49900, currency: 'RUB' } } };
+  const post = () => fetch(`${base}/api/payments/telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'wh-test' }, body: JSON.stringify(update) }).then(r => r.json());
+  assert.equal((await post()).ok, true);
+  const sub = await request('subscription', { cookie: a.cookie });
+  assert.equal(sub.data.active, true);
+  const firstExpiry = new Date(sub.data.expiresAt).getTime();
+  assert(firstExpiry > Date.now() + 25 * 86400 * 1000 && firstExpiry < Date.now() + 35 * 86400 * 1000);
+  assert.equal((await post()).ok, true);
+  const [pay] = await db.query('SELECT count(*) AS n FROM mewego_payments WHERE account_id=$1 AND status=$2', [a.data.accountId, 'succeeded']);
+  assert.equal(Number(pay.n), 1);
+  const subAfter = await request('subscription', { cookie: a.cookie });
+  assert.equal(new Date(subAfter.data.expiresAt).getTime(), firstExpiry);
+  delete process.env.TELEGRAM_WEBHOOK_SECRET;
 });

@@ -6,6 +6,7 @@ import { AddToHomeScreenButton } from '../components/HomeScreen';
 
 const Finance = lazy(() => import('./Finance'));
 const CirclesSection = lazy(() => import('../components/CirclesSection'));
+const SubscriptionCard = lazy(() => import('../components/SubscriptionCard'));
 import { todayStr, useStore } from '../store';
 import { validLocalDate } from '../schedule';
 import { validZone } from '../onboarding';
@@ -442,6 +443,10 @@ export default function Profile() {
           <span>Открыть мои круги</span>
         </GhostButton>
       </Card>
+
+      <Suspense fallback={null}>
+        <SubscriptionCard />
+      </Suspense>
 
       <Card className="p-4 min-[390px]:p-5 space-y-3">
         <div>
