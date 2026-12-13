@@ -67,7 +67,7 @@ export function createHandler(database: () => Promise<Database> = configuredData
     try {
       const path = new URL(req.url ?? '/', 'http://internal').pathname.replace(/\/$/, '');
       const method = req.method ?? 'GET';
-      if (method !== 'GET' && method !== 'HEAD' && path !== '/api/payments/telegram') assertOrigin(req);
+      if (method !== 'GET' && method !== 'HEAD' && path !== '/api/telegram-webhook') assertOrigin(req);
       if (method === 'GET' && path === '/api/health') {
         try {
           const db = await database();
@@ -103,17 +103,17 @@ export function createHandler(database: () => Promise<Database> = configuredData
         const { sessionToken: _, ...result } = created;
         return send(201, result);
       }
-      if (method === 'POST' && path === '/api/payments/telegram') {
+      if (method === 'POST' && path === '/api/telegram-webhook') {
         const { handleTelegramUpdate } = await import('./payments');
         return send(200, await handleTelegramUpdate(repo, req, body as never));
       }
       const accountId = await repo.authenticate(token);
       if (method === 'GET' && path === '/api/subscription') return send(200, await repo.subscription(accountId));
-      if (method === 'POST' && path === '/api/subscription/invoice') {
+      if (method === 'POST' && path === '/api/subscription-invoice') {
         const { createSubscriptionInvoice } = await import('./payments');
         return send(200, await createSubscriptionInvoice(repo, accountId));
       }
-      if (method === 'POST' && path === '/api/subscription/autorenew') {
+      if (method === 'POST' && path === '/api/subscription-autorenew') {
         onlyKeys(body, ['enabled']);
         if (typeof body.enabled !== 'boolean') throw new ApiError(422, 'INVALID_FLAG', 'Нужен флаг автопродления.');
         return send(200, await repo.setAutoRenew(accountId, body.enabled));

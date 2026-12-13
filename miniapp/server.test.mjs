@@ -211,15 +211,15 @@ test('subscription endpoints require auth and autorenew persists', async () => {
   const a = await onboarded();
   const empty = await request('subscription', { cookie: a.cookie });
   assert.deepEqual(empty.data, { active: false, expiresAt: null, autoRenew: false });
-  const on = await request('subscription/autorenew', { method: 'POST', cookie: a.cookie, body: { enabled: true } });
+  const on = await request('subscription-autorenew', { method: 'POST', cookie: a.cookie, body: { enabled: true } });
   assert.equal(on.data.autoRenew, true);
-  const off = await request('subscription/autorenew', { method: 'POST', cookie: a.cookie, body: { enabled: false } });
+  const off = await request('subscription-autorenew', { method: 'POST', cookie: a.cookie, body: { enabled: false } });
   assert.equal(off.data.autoRenew, false);
 });
 
 test('invoice creation requires payments configuration', async () => {
   const a = await onboarded();
-  const r = await request('subscription/invoice', { method: 'POST', cookie: a.cookie, body: {} });
+  const r = await request('subscription-invoice', { method: 'POST', cookie: a.cookie, body: {} });
   assert.equal(r.status, 503); assert.equal(r.data.code, 'PAYMENTS_NOT_CONFIGURED');
 });
 
@@ -227,13 +227,13 @@ test('telegram payment webhook rejects missing secret and credits 30 days idempo
   const a = await onboarded();
   const payload = `sub:${a.data.accountId}:${randomUUID()}`;
   await db.query(`INSERT INTO mewego_payments(id,account_id,amount_kopeks,status,invoice_payload) VALUES ($1,$2,49900,'pending',$3)`, [randomUUID(), a.data.accountId, payload]);
-  const noSecret = await request('payments/telegram', { method: 'POST', body: {} });
+  const noSecret = await request('telegram-webhook', { method: 'POST', body: {} });
   assert.equal(noSecret.status, 503);
   process.env.TELEGRAM_WEBHOOK_SECRET = 'wh-test';
-  const wrong = await fetch(`${base}/api/payments/telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'nope' }, body: JSON.stringify({}) });
+  const wrong = await fetch(`${base}/api/telegram-webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'nope' }, body: JSON.stringify({}) });
   assert.equal(wrong.status, 401);
   const update = { message: { successful_payment: { invoice_payload: payload, telegram_payment_charge_id: 'tg-charge-1', provider_payment_charge_id: 'prov-1', total_amount: 49900, currency: 'RUB' } } };
-  const post = () => fetch(`${base}/api/payments/telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'wh-test' }, body: JSON.stringify(update) }).then(r => r.json());
+  const post = () => fetch(`${base}/api/telegram-webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'wh-test' }, body: JSON.stringify(update) }).then(r => r.json());
   assert.equal((await post()).ok, true);
   const sub = await request('subscription', { cookie: a.cookie });
   assert.equal(sub.data.active, true);
