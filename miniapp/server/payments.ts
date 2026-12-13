@@ -130,7 +130,7 @@ async function yooKassaApi(path: string, body?: Record<string, unknown>, idempot
   });
   const data = await res.json().catch(() => null) as Record<string, unknown> | null;
   if (!res.ok || !data) {
-    console.error('yookassa_api_error', { path, status: res.status, code: data?.code ?? 'UNKNOWN' });
+    console.error('yookassa_api_error', { path, status: res.status, code: data?.code ?? 'UNKNOWN', description: data?.description ?? '' });
     throw new ApiError(502, 'PROVIDER_ERROR', 'Платёжная система временно недоступна. Попробуй позже.');
   }
   return data;
