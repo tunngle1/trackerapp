@@ -10,9 +10,11 @@ const fmtExpiry = (iso: string | null) => iso ? formatDateRu(iso.slice(0, 10)) :
 
 export default function SubscriptionCard() {
   const { cloud } = useStore();
-  const { openInvoice, inTelegram, user } = useTelegram();
+  const { openInvoice, openTgLink, canOpenInvoice, inTelegram, user } = useTelegram();
   const [info, setInfo] = useState<SubscriptionInfo | null>(null);
   const [tgSession, setTgSession] = useState(false);
+  const [invoiceLink, setInvoiceLink] = useState('');
+  const [payStatus, setPayStatus] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -38,7 +40,9 @@ export default function SubscriptionCard() {
     setBusy(true); setError('');
     try {
       const { invoiceUrl } = await subscriptionApi.invoice();
+      setInvoiceLink(invoiceUrl);
       openInvoice(invoiceUrl, status => {
+        setPayStatus(`Статус: ${status}`);
         if (status === 'paid') setTimeout(refresh, 1500);
         else if (status === 'failed') setError('Оплата не прошла. Попробуй ещё раз.');
       });
@@ -103,10 +107,20 @@ export default function SubscriptionCard() {
               </GhostButton>
             </>
           ) : (
-            <PrimaryButton onClick={pay} disabled={busy} className="w-full">
-              <Crown className="w-4 h-4 shrink-0" />
-              <span>{busy ? 'Открываем оплату…' : 'Оформить подписку — 499 ₽'}</span>
-            </PrimaryButton>
+            <>
+              <PrimaryButton onClick={pay} disabled={busy} className="w-full">
+                <Crown className="w-4 h-4 shrink-0" />
+                <span>{busy ? 'Открываем оплату…' : 'Оформить подписку — 499 ₽'}</span>
+              </PrimaryButton>
+              {invoiceLink !== '' && (
+                <GhostButton onClick={() => openTgLink(invoiceLink)} className="w-full">
+                  <span>Открыть счёт</span>
+                </GhostButton>
+              )}
+            </>
+          )}
+          {payStatus !== '' && (
+            <p className="text-xs text-ink/55">{payStatus} · openInvoice:{canOpenInvoice ? 'да' : 'нет'}</p>
           )}
         </>
       )}

@@ -44,9 +44,16 @@ export function useTelegram() {
     else window.open(url, '_blank', 'noopener');
   };
 
+  const openTgLink = (url: string) => {
+    if (wa?.openTelegramLink) wa.openTelegramLink(url);
+    else window.open(url, '_blank', 'noopener');
+  };
+
   return {
     inTelegram,
     user,
+    canOpenInvoice: Boolean(wa?.openInvoice),
+    openTgLink,
     openInvoice,
     haptic: (style: 'light' | 'medium' | 'heavy' = 'light') =>
       wa?.HapticFeedback?.impactOccurred(style),
