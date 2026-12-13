@@ -136,12 +136,17 @@ async function yooKassaApi(path: string, body?: Record<string, unknown>, idempot
   return data;
 }
 
+const sitePrice = () => {
+  const n = Number(process.env.SITE_PRICE);
+  return Number.isFinite(n) && n > 0 ? n.toFixed(2) : '499.00';
+};
+
 /** Создаёт платёж ЮKassa и связанный код активации. Возвращает ссылку на страницу оплаты. */
 export async function createSitePayment(repo: Repository, appOrigin: string): Promise<{ confirmationUrl: string; id: string }> {
   const codeId = randomUUID();
   await repo.createActivationCode(codeId, genActivationCode(), SUBSCRIPTION_DAYS);
   const payment: Record<string, unknown> = {
-    amount: { value: '499.00', currency: 'RUB' },
+    amount: { value: sitePrice(), currency: 'RUB' },
     confirmation: { type: 'redirect', return_url: `${appOrigin}/pay.html?id=${codeId}` },
     capture: true,
     description: 'Подписка WeMeGo Treker на 30 дней',
@@ -155,7 +160,7 @@ export async function createSitePayment(repo: Repository, appOrigin: string): Pr
       items: [{
         description: 'Подписка WeMeGo Treker на 30 дней',
         quantity: 1,
-        amount: { value: '499.00', currency: 'RUB' },
+        amount: { value: sitePrice(), currency: 'RUB' },
         vat_code: 1,
         payment_mode: 'full_payment',
         payment_subject: 'service',
