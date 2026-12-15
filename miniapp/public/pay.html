@@ -55,14 +55,15 @@ async function pollStatus() {
       const r = await fetch(`/api/pay-status?id=${encodeURIComponent(id)}`);
       const d = await r.json();
       if (d.status === 'paid' && d.code) {
-        card.innerHTML = `<h1>Оплата получена!</h1>
+        card.innerHTML = `<h1>Спасибо за покупку!</h1>
           <p class="sub">Ваш код активации подписки на ${d.days} дней:</p>
           <div class="code">${d.code}</div>
           <p class="hint">Скопируйте код и вставьте его в мини-приложении:<br>«Ещё» → «Подписка» → «Активировать код»</p>`;
         return;
       }
       if (d.status === 'redeemed') {
-        card.innerHTML = `<h1>Код уже использован</h1><p class="sub">Эта оплата уже была активирована.</p>`;
+        card.innerHTML = `<h1>Спасибо за покупку!</h1>
+          <p class="sub">Подписка уже активирована.<br>Возвращайтесь в мини-приложение — там появится «Активна».</p>`;
         return;
       }
     } catch (e) { /* повторяем */ }

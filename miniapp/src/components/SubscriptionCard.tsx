@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Crown, Globe } from 'lucide-react';
+import { Globe } from 'lucide-react';
 import { subscriptionApi, type SubscriptionInfo } from '../cloud';
 import { useStore } from '../store';
 import { useTelegram } from '../telegram';
@@ -10,11 +10,9 @@ const fmtExpiry = (iso: string | null) => iso ? formatDateRu(iso.slice(0, 10)) :
 
 export default function SubscriptionCard() {
   const { cloud } = useStore();
-  const { openInvoice, openTgLink, canOpenInvoice, inTelegram, user } = useTelegram();
+  const { inTelegram, user } = useTelegram();
   const [info, setInfo] = useState<SubscriptionInfo | null>(null);
   const [tgSession, setTgSession] = useState(false);
-  const [invoiceLink, setInvoiceLink] = useState('');
-  const [payStatus, setPayStatus] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,23 +42,6 @@ export default function SubscriptionCard() {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [connected]);
-
-  const pay = async () => {
-    setBusy(true); setError('');
-    try {
-      const { invoiceUrl } = await subscriptionApi.invoice();
-      setInvoiceLink(invoiceUrl);
-      openInvoice(invoiceUrl, status => {
-        setPayStatus(`Статус: ${status}`);
-        if (status === 'paid') setTimeout(refresh, 1500);
-        else if (status === 'failed') setError('Оплата не прошла. Попробуй ещё раз.');
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Не удалось открыть оплату.');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const payOnSite = async () => {
     setBusy(true); setError('');
@@ -135,7 +116,7 @@ export default function SubscriptionCard() {
       )}
       {connected && !info?.active && (
         <p className="text-sm text-ink/70">
-          Полный доступ на 30 дней. Выбери способ: оплата в Telegram или на сайте с кодом активации.
+          Полный доступ на 30 дней — оплата картой на сайте, подписка включится сама.
         </p>
       )}
 
@@ -143,21 +124,12 @@ export default function SubscriptionCard() {
 
       {connected && !info?.active && (
         <>
-          <PrimaryButton onClick={pay} disabled={busy} className="w-full">
-            <Crown className="w-4 h-4 shrink-0" />
-            <span>{busy ? 'Открываем оплату…' : `Оплатить в Telegram — ${price}`}</span>
+          <PrimaryButton onClick={payOnSite} disabled={busy} className="w-full">
+            <Globe className="w-4 h-4 shrink-0" />
+            <span>{busy ? 'Открываем оплату…' : `Оплатить картой — ${price}`}</span>
           </PrimaryButton>
-          {invoiceLink !== '' && (
-            <GhostButton onClick={() => openTgLink(invoiceLink)} className="w-full">
-              <span>Открыть счёт</span>
-            </GhostButton>
-          )}
-          <GhostButton onClick={payOnSite} disabled={busy} className="w-full">
-            <Globe className="w-4 h-4 shrink-0 text-teal-700" />
-            <span>Оплатить на сайте картой — {price}</span>
-          </GhostButton>
           <p className="text-xs text-ink/55">
-            Оплата на сайте привязана к твоему аккаунту — подписка включится сама при возвращении.
+            Оплата привязана к твоему аккаунту — подписка включится сама при возвращении.
           </p>
           {info?.pendingCodes && info.pendingCodes.length > 0 && (
             <div className="rounded-xl bg-teal-50 border border-teal-200 p-3 space-y-2">
@@ -190,9 +162,6 @@ export default function SubscriptionCard() {
               <span>Активировать код</span>
             </PrimaryButton>
           </div>
-          {payStatus !== '' && (
-            <p className="text-xs text-ink/55">{payStatus} · openInvoice:{canOpenInvoice ? 'да' : 'нет'}</p>
-          )}
         </>
       )}
 
