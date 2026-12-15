@@ -62,6 +62,23 @@ export default function SubscriptionCard() {
     }
   };
 
+  const payOnSite = async () => {
+    setBusy(true); setError('');
+    try {
+      if (connected) {
+        // Ссылка привязана к аккаунту — после оплаты подписка включится сама.
+        const { confirmationUrl } = await subscriptionApi.payLink();
+        window.open(confirmationUrl, '_blank');
+      } else {
+        window.open('/pay.html', '_blank');
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось открыть оплату на сайте.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const redeem = async () => {
     const value = code.trim().toUpperCase();
     if (value === '') return;
@@ -135,12 +152,12 @@ export default function SubscriptionCard() {
               <span>Открыть счёт</span>
             </GhostButton>
           )}
-          <GhostButton onClick={() => window.open('/pay.html', '_blank')} className="w-full">
+          <GhostButton onClick={payOnSite} disabled={busy} className="w-full">
             <Globe className="w-4 h-4 shrink-0 text-teal-700" />
             <span>Оплатить на сайте картой — {price}</span>
           </GhostButton>
           <p className="text-xs text-ink/55">
-            После оплаты на сайте ты получишь код активации. Если откроешь сайт из этого устройства — подписка включится сама при возвращении.
+            Оплата на сайте привязана к твоему аккаунту — подписка включится сама при возвращении.
           </p>
           {info?.pendingCodes && info.pendingCodes.length > 0 && (
             <div className="rounded-xl bg-teal-50 border border-teal-200 p-3 space-y-2">

@@ -143,6 +143,12 @@ export function createHandler(database: () => Promise<Database> = configuredData
         return send(200, await handleTelegramUpdate(repo, req, body as never));
       }
       const accountId = await repo.authenticate(token);
+      if (method === 'POST' && path === '/api/pay-link') {
+        await repo.limit(`paylink:${accountId}`, 20, 3600);
+        const { createSitePayment } = await import('./payments');
+        const origin = process.env.APP_ORIGIN || `${secure() ? 'https' : 'http'}://${req.headers.host}`;
+        return send(200, await createSitePayment(repo, origin, accountId));
+      }
       if (method === 'GET' && path === '/api/subscription') {
         const { subscriptionPriceLabel, paymentsEnabled } = await import('./payments');
         const sub = await repo.subscription(accountId);

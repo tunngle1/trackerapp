@@ -35,6 +35,7 @@ export const subscriptionApi = {
   setAutoRenew: (enabled: boolean) => jsonRequest('subscription-autorenew', { enabled }) as unknown as Promise<SubscriptionInfo>,
   cancel: () => jsonRequest('subscription', { confirm: 'CANCEL MY SUBSCRIPTION' }, 'DELETE') as unknown as Promise<SubscriptionInfo>,
   activate: (code: string) => jsonRequest('subscription-activate', { code }) as unknown as Promise<SubscriptionInfo>,
+  payLink: () => jsonRequest('pay-link', {}) as unknown as Promise<{ confirmationUrl: string; id: string }>,
   /** Sesión silenciosa ligada al usuario de Telegram (solo identidad, sin sincronizar datos). */
   telegramLogin: (telegramUserId: number) => jsonRequest('telegram-session', { telegramUserId }) as unknown as Promise<{ accountId: string }>,
 };
