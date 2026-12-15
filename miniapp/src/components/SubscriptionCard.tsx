@@ -38,6 +38,13 @@ export default function SubscriptionCard() {
 
   useEffect(refresh, [connected]);
 
+  // Обновляем статус при возвращении в приложение — оплата на сайте зачисляется сама.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [connected]);
+
   const pay = async () => {
     setBusy(true); setError('');
     try {
@@ -133,8 +140,21 @@ export default function SubscriptionCard() {
             <span>Оплатить на сайте картой — {price}</span>
           </GhostButton>
           <p className="text-xs text-ink/55">
-            После оплаты на сайте ты получишь код активации — вернись сюда и вставь его ниже.
+            После оплаты на сайте ты получишь код активации. Если откроешь сайт из этого устройства — подписка включится сама при возвращении.
           </p>
+          {info?.pendingCodes && info.pendingCodes.length > 0 && (
+            <div className="rounded-xl bg-teal-50 border border-teal-200 p-3 space-y-2">
+              <p className="text-sm font-bold text-teal-900">Оплаченные коды:</p>
+              {info.pendingCodes.map(c => (
+                <div key={c.code} className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-sm">{c.code}</span>
+                  <GhostButton onClick={() => subscriptionApi.activate(c.code).then(setInfo).catch(() => {})}>
+                    <span>Применить</span>
+                  </GhostButton>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="border-t border-ink/10 pt-3 space-y-2">
             <label htmlFor="activation-code" className="text-sm font-bold text-ink">

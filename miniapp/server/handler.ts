@@ -128,9 +128,11 @@ export function createHandler(database: () => Promise<Database> = configuredData
       }
       if (method === 'POST' && path === '/api/pay-create') {
         await repo.limit(`paycreate:${tokenHash(ip)}`, 20, 3600);
+        let buyerId: string | null = null;
+        try { buyerId = await repo.authenticate(token); } catch { /* анонимная покупка: выдаём код на экране */ }
         const { createSitePayment } = await import('./payments');
         const origin = process.env.APP_ORIGIN || `${secure() ? 'https' : 'http'}://${req.headers.host}`;
-        return send(200, await createSitePayment(repo, origin));
+        return send(200, await createSitePayment(repo, origin, buyerId));
       }
       if (method === 'POST' && path === '/api/yookassa-webhook') {
         const { handleYooKassaNotification } = await import('./payments');
@@ -144,7 +146,8 @@ export function createHandler(database: () => Promise<Database> = configuredData
       if (method === 'GET' && path === '/api/subscription') {
         const { subscriptionPriceLabel, paymentsEnabled } = await import('./payments');
         const sub = await repo.subscription(accountId);
-        return send(200, { ...sub, priceLabel: subscriptionPriceLabel(), configured: paymentsEnabled() });
+        const codes = await repo.codesForAccount(accountId);
+        return send(200, { ...sub, priceLabel: subscriptionPriceLabel(), configured: paymentsEnabled(), pendingCodes: codes });
       }
       if (method === 'POST' && path === '/api/subscription-invoice') {
         const { createSubscriptionInvoice } = await import('./payments');

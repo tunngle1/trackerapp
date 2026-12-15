@@ -143,8 +143,8 @@ export class Repository {
       ON CONFLICT (account_id) DO UPDATE SET active=true,expires_at=GREATEST(now(),mewego_subscriptions.expires_at)+interval '1 day'*$2,updated_at=now()`, [id, days]);
     return this.subscription(id);
   }
-  async createActivationCode(id: string, code: string, days: number) {
-    await this.db.query(`INSERT INTO mewego_activation_codes(id,code,status,days) VALUES ($1,$2,'pending',$3)`, [id, code, days]);
+  async createActivationCode(id: string, code: string, days: number, accountId?: string) {
+    await this.db.query(`INSERT INTO mewego_activation_codes(id,code,status,days,account_id) VALUES ($1,$2,'pending',$3,$4)`, [id, code, days, accountId ?? null]);
   }
   async attachPaymentToCode(id: string, paymentId: string) {
     await this.db.query(`UPDATE mewego_activation_codes SET payment_id=$2 WHERE id=$1`, [id, paymentId]);
@@ -155,10 +155,20 @@ export class Repository {
     if (!row) throw new ApiError(404, 'CODE_NOT_FOUND', 'Код не найден.');
     return { status: String(row.status), code: String(row.status) === 'paid' ? String(row.code) : null, days: Number(row.days), paymentId: row.payment_id ? String(row.payment_id) : null };
   }
-  /** Помечает код оплаченным по id платежа ЮKassa. Идемпотентно. */
+  /** Помечает код оплаченным по id платежа ЮKassa. Если код привязан к аккаунту — сразу зачисляет дни. Идемпотентно. */
   async markCodePaid(codeId: string, paymentId: string) {
-    await this.db.query(`UPDATE mewego_activation_codes SET status='paid',payment_id=$2,paid_at=now()
-      WHERE id=$1 AND status='pending'`, [codeId, paymentId]);
+    const rows = await this.db.query(`UPDATE mewego_activation_codes SET status='paid',payment_id=$2,paid_at=now()
+      WHERE id=$1 AND status='pending' RETURNING account_id,days`, [codeId, paymentId]);
+    const row = rows[0];
+    if (row?.account_id) {
+      await this.db.query(`UPDATE mewego_activation_codes SET status='redeemed',redeemed_at=now() WHERE id=$1`, [codeId]);
+      await this.creditSubscriptionDays(String(row.account_id), Number(row.days));
+    }
+  }
+  /** Оплаченные, но ещё не погашенные коды аккаунта. */
+  async codesForAccount(id: string) {
+    const rows = await this.db.query(`SELECT code,days FROM mewego_activation_codes WHERE account_id=$1 AND status='paid' ORDER BY created_at`, [id]);
+    return rows.map(r => ({ code: String(r.code), days: Number(r.days) }));
   }
   /** Погашает код: привязывает к аккаунту и продлевает подписку. Одноразовый. */
   async redeemCode(accountId: string, code: string) {

@@ -142,9 +142,9 @@ const sitePrice = () => {
 };
 
 /** Создаёт платёж ЮKassa и связанный код активации. Возвращает ссылку на страницу оплаты. */
-export async function createSitePayment(repo: Repository, appOrigin: string): Promise<{ confirmationUrl: string; id: string }> {
+export async function createSitePayment(repo: Repository, appOrigin: string, accountId?: string | null): Promise<{ confirmationUrl: string; id: string }> {
   const codeId = randomUUID();
-  await repo.createActivationCode(codeId, genActivationCode(), SUBSCRIPTION_DAYS);
+  await repo.createActivationCode(codeId, genActivationCode(), SUBSCRIPTION_DAYS, accountId ?? undefined);
   const payment: Record<string, unknown> = {
     amount: { value: sitePrice(), currency: 'RUB' },
     confirmation: { type: 'redirect', return_url: `${appOrigin}/pay.html?id=${codeId}` },

@@ -28,7 +28,7 @@ async function jsonRequest(path: string, body?: unknown, method = body === undef
 }
 export const localCloudStatus = (): CloudStatus => ({ phase: 'local', message: 'Данные только на этом устройстве', pending: 0, accountId: null, revision: 0 });
 
-export interface SubscriptionInfo { active: boolean; expiresAt: string | null; autoRenew: boolean; priceLabel?: string; configured?: boolean }
+export interface SubscriptionInfo { active: boolean; expiresAt: string | null; autoRenew: boolean; priceLabel?: string; configured?: boolean; pendingCodes?: { code: string; days: number }[] }
 export const subscriptionApi = {
   status: () => jsonRequest('subscription') as unknown as Promise<SubscriptionInfo>,
   invoice: () => jsonRequest('subscription-invoice', {}) as unknown as Promise<{ invoiceUrl: string }>,
