@@ -151,9 +151,9 @@ export class Repository {
   }
   /** Статус кода по id (для страницы оплаты). */
   async activationStatus(id: string) {
-    const [row] = await this.db.query('SELECT code,status,days FROM mewego_activation_codes WHERE id=$1', [id]);
+    const [row] = await this.db.query('SELECT code,status,days,payment_id FROM mewego_activation_codes WHERE id=$1', [id]);
     if (!row) throw new ApiError(404, 'CODE_NOT_FOUND', 'Код не найден.');
-    return { status: String(row.status), code: String(row.status) === 'paid' ? String(row.code) : null, days: Number(row.days) };
+    return { status: String(row.status), code: String(row.status) === 'paid' ? String(row.code) : null, days: Number(row.days), paymentId: row.payment_id ? String(row.payment_id) : null };
   }
   /** Помечает код оплаченным по id платежа ЮKassa. Идемпотентно. */
   async markCodePaid(codeId: string, paymentId: string) {

@@ -114,7 +114,17 @@ export function createHandler(database: () => Promise<Database> = configuredData
       }
       if (method === 'GET' && path === '/api/pay-status') {
         const id = uuid(new URL(req.url ?? '/', 'http://internal').searchParams.get('id'));
-        return send(200, await repo.activationStatus(id));
+        const status = await repo.activationStatus(id);
+        // Webhook — только ускорение: опрос сам перепроверяет платёж по API провайдера.
+        if (status.status === 'pending' && status.paymentId) {
+          try {
+            const { verifySitePayment } = await import('./payments');
+            await verifySitePayment(repo, status.paymentId);
+            const fresh = await repo.activationStatus(id);
+            return send(200, { status: fresh.status, code: fresh.code, days: fresh.days });
+          } catch (error) { if (!(error instanceof ApiError && error.status === 503)) throw error; }
+        }
+        return send(200, { status: status.status, code: status.code, days: status.days });
       }
       if (method === 'POST' && path === '/api/pay-create') {
         await repo.limit(`paycreate:${tokenHash(ip)}`, 20, 3600);

@@ -175,16 +175,21 @@ export async function createSitePayment(repo: Repository, appOrigin: string): Pr
   return { confirmationUrl: url, id: codeId };
 }
 
+/** Перепроверка платежа по API — вызывается и webhook'ом, и опросом страницы возврата. */
+export async function verifySitePayment(repo: Repository, paymentId: string): Promise<void> {
+  const fresh = await yooKassaApi(`payments/${paymentId}`);
+  const meta = fresh.metadata as Record<string, unknown> | undefined;
+  if (fresh.status === 'succeeded' && fresh.paid === true && typeof meta?.code_id === 'string') {
+    await repo.markCodePaid(String(meta.code_id), paymentId);
+  }
+}
+
 /** Уведомление ЮKassa: доверяем только факту платежа, перезапрошенному по API. */
 export async function handleYooKassaNotification(repo: Repository, body: Record<string, unknown>): Promise<{ ok: true }> {
   if (body.event !== 'payment.succeeded') return { ok: true };
   const obj = body.object as Record<string, unknown> | undefined;
   const paymentId = String(obj?.id ?? '');
   if (!paymentId) return { ok: true };
-  const fresh = await yooKassaApi(`payments/${paymentId}`);
-  const meta = fresh.metadata as Record<string, unknown> | undefined;
-  if (fresh.status === 'succeeded' && fresh.paid === true && typeof meta?.code_id === 'string') {
-    await repo.markCodePaid(String(meta.code_id), paymentId);
-  }
+  await verifySitePayment(repo, paymentId);
   return { ok: true };
 }
