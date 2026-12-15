@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Crown } from 'lucide-react';
+import { Crown, Globe } from 'lucide-react';
 import { subscriptionApi, type SubscriptionInfo } from '../cloud';
 import { useStore } from '../store';
 import { useTelegram } from '../telegram';
@@ -15,7 +15,6 @@ export default function SubscriptionCard() {
   const [tgSession, setTgSession] = useState(false);
   const [invoiceLink, setInvoiceLink] = useState('');
   const [payStatus, setPayStatus] = useState('');
-  const [codeOpen, setCodeOpen] = useState(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,19 +55,13 @@ export default function SubscriptionCard() {
     }
   };
 
-  const toggleRenew = async (enabled: boolean) => {
-    try {
-      setInfo(await subscriptionApi.setAutoRenew(enabled));
-    } catch { /* оставляем прежнее состояние */ }
-  };
-
   const redeem = async () => {
     const value = code.trim().toUpperCase();
     if (value === '') return;
     setBusy(true); setError('');
     try {
       setInfo(await subscriptionApi.activate(value));
-      setCode(''); setCodeOpen(false);
+      setCode('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось активировать код.');
     } finally {
@@ -88,18 +81,26 @@ export default function SubscriptionCard() {
     }
   };
 
+  const toggleRenew = async (enabled: boolean) => {
+    try {
+      setInfo(await subscriptionApi.setAutoRenew(enabled));
+    } catch { /* оставляем прежнее состояние */ }
+  };
+
   return (
-    <Card className="p-4 min-[390px]:p-5 space-y-2.5">
+    <Card className="p-4 min-[390px]:p-5 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-bold text-lg text-ink">Подписка</h2>
         <Badge tone={info?.active ? 'teal' : 'neutral'}>{info?.active ? 'Активна' : `${price} / 30 дней`}</Badge>
       </div>
+
       {info?.active && (
         <p className="text-sm text-ink/70">
           Действует до {fmtExpiry(info.expiresAt)}.
           {info.autoRenew ? ' Автопродление включено — следующее списание в день окончания.' : ''}
         </p>
       )}
+
       {!connected && inTelegram && !error && (
         <p className="text-sm text-ink/70">Полный доступ на 30 дней — подключаем твой аккаунт…</p>
       )}
@@ -109,60 +110,67 @@ export default function SubscriptionCard() {
         </p>
       )}
       {connected && !info?.active && (
-        <p className="text-sm text-ink/70">Полный доступ на 30 дней — оплата через Telegram.</p>
+        <p className="text-sm text-ink/70">
+          Полный доступ на 30 дней. Выбери способ: оплата в Telegram или на сайте с кодом активации.
+        </p>
       )}
-      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
-      {connected && (
+
+      {error !== '' && <p role="alert" className="text-xs text-red-700">{error}</p>}
+
+      {connected && !info?.active && (
         <>
-          {info?.active ? (
-            <>
-              <GhostButton onClick={() => toggleRenew(!info.autoRenew)} className="w-full">
-                <span>{info.autoRenew ? 'Отключить автопродление' : 'Включить автопродление'}</span>
-              </GhostButton>
-              <GhostButton onClick={cancel} disabled={busy} className="w-full text-red-700">
-                <span>Отключить подписку</span>
-              </GhostButton>
-            </>
-          ) : (
-            <>
-              <PrimaryButton onClick={pay} disabled={busy} className="w-full">
-                <Crown className="w-4 h-4 shrink-0" />
-                <span>{busy ? 'Открываем оплату…' : `Оформить подписку — ${price}`}</span>
-              </PrimaryButton>
-              {invoiceLink !== '' && (
-                <GhostButton onClick={() => openTgLink(invoiceLink)} className="w-full">
-                  <span>Открыть счёт</span>
-                </GhostButton>
-              )}
-              <GhostButton onClick={() => window.open('/pay.html', '_blank')} className="w-full">
-                <span>Оплатить на сайте → код активации</span>
-              </GhostButton>
-              <GhostButton onClick={() => setCodeOpen(!codeOpen)} className="w-full">
-                <span>Активировать код</span>
-              </GhostButton>
-              {codeOpen && (
-                <div className="flex gap-2">
-                  <input
-                    value={code}
-                    onChange={e => setCode(e.target.value)}
-                    placeholder="MWG-XXXX-XXXX"
-                    autoCapitalize="characters"
-                    className="flex-1 min-w-0 rounded-xl border border-ink/20 bg-white px-3 py-2 text-sm font-mono uppercase"
-                  />
-                  <PrimaryButton onClick={redeem} disabled={busy || code.trim() === ''}>
-                    <span>ОК</span>
-                  </PrimaryButton>
-                </div>
-              )}
-            </>
+          <PrimaryButton onClick={pay} disabled={busy} className="w-full">
+            <Crown className="w-4 h-4 shrink-0" />
+            <span>{busy ? 'Открываем оплату…' : `Оплатить в Telegram — ${price}`}</span>
+          </PrimaryButton>
+          {invoiceLink !== '' && (
+            <GhostButton onClick={() => openTgLink(invoiceLink)} className="w-full">
+              <span>Открыть счёт</span>
+            </GhostButton>
           )}
+          <GhostButton onClick={() => window.open('/pay.html', '_blank')} className="w-full">
+            <Globe className="w-4 h-4 shrink-0 text-teal-700" />
+            <span>Оплатить на сайте картой — {price}</span>
+          </GhostButton>
+          <p className="text-xs text-ink/55">
+            После оплаты на сайте ты получишь код активации — вернись сюда и вставь его ниже.
+          </p>
+
+          <div className="border-t border-ink/10 pt-3 space-y-2">
+            <label htmlFor="activation-code" className="text-sm font-bold text-ink">
+              Есть код активации?
+            </label>
+            <input
+              id="activation-code"
+              value={code}
+              onChange={e => setCode(e.target.value)}
+              placeholder="MWG-XXXX-XXXX"
+              autoCapitalize="characters"
+              autoComplete="off"
+              className="w-full rounded-xl border border-ink/20 bg-white px-4 py-3 text-base font-mono uppercase tracking-wide text-center placeholder:normal-case placeholder:tracking-normal placeholder:font-sans"
+            />
+            <PrimaryButton onClick={redeem} disabled={busy || code.trim() === ''} className="w-full">
+              <span>Активировать код</span>
+            </PrimaryButton>
+          </div>
           {payStatus !== '' && (
             <p className="text-xs text-ink/55">{payStatus} · openInvoice:{canOpenInvoice ? 'да' : 'нет'}</p>
           )}
         </>
       )}
-      {info?.autoRenew === false && info?.active && (
-        <p className="text-xs text-ink/55">Доступ сохранится до конца оплаченного периода, новые списания запрещены.</p>
+
+      {connected && info?.active && (
+        <>
+          <GhostButton onClick={() => toggleRenew(!info.autoRenew)} className="w-full">
+            <span>{info.autoRenew ? 'Отключить автопродление' : 'Включить автопродление'}</span>
+          </GhostButton>
+          <GhostButton onClick={cancel} disabled={busy} className="w-full text-red-700">
+            <span>Отключить подписку</span>
+          </GhostButton>
+          {info.autoRenew === false && (
+            <p className="text-xs text-ink/55">Доступ сохранится до конца оплаченного периода, новые списания запрещены.</p>
+          )}
+        </>
       )}
     </Card>
   );
